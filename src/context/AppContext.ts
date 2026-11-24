@@ -70,7 +70,24 @@ export interface AppContextType {
   adicionarMesa: (numero: number) => Promise<void>;
   editarMesa: (id: number | string, atualizacao: { numero: number }) => Promise<void>;
   removerMesa: (numero: number) => Promise<void>;
+  transferirMesa: (numeroOrigem: number, numeroDestino: number) => Promise<void>;
+  abrirComandaAvulsa: (numeroCartao: string, nomeCliente: string) => Promise<number>;
+  verificarCartaoComandaDisponivelRealtime: (
+    numeroCartao: string,
+    ignorarComandaId?: string
+  ) => Promise<{ disponivel: boolean; localConflito?: string }>;
+  finalizarSubcomandaMesa: (params: {
+    numeroMesa: number;
+    comandaId: string;
+    numeroComanda: string;
+    nomeCliente: string;
+    itensSubcomanda: ItemComanda[];
+    valorTaxa?: number;
+    pagamentosRealizados: Pagamento[];
+    valorDesconto?: number;
+  }) => Promise<{ mesaContinuaOcupada: boolean }>;
   atualizarStatusCozinha: (numeroMesa: number, idItem: string, status: 'pendente' | 'preparo' | 'pronto' | 'entregue') => Promise<void>;
+  atualizarStatusLoteCozinha: (numeroMesa: number, idsItens: string[], status: 'pendente' | 'preparo' | 'pronto' | 'entregue') => Promise<void>;
   salvarComanda: (numeroMesa: number, itens: ItemComanda[], nomeCliente: string) => Promise<void>;
   finalizarMesa: (numeroMesa: number, valorTaxa: number, pagamentosRealizados: Pagamento[], valorDesconto?: number) => Promise<void>;
   cancelarVenda: (idVenda: string, motivo: string, adminNome: string) => Promise<void>;

@@ -1,17 +1,37 @@
 // src/pages/Comanda.tsx
 import { useState, useMemo, useEffect, useRef } from 'react';
-import type { ElementType } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Header } from '../components/Header';
 import { useAppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import { imprimirCupomTermico } from '../utils/impressoraTermica';
+import {
+  MAPA_ICONES_CATEGORIA,
+  temIconeCategoriaRegistrado,
+} from '../utils/iconesCategoria';
 import { MenuSimplesDropdown } from '../components/financeiro/BotaoEmojiFiltro';
-import type { Produto, ItemComanda, Pagamento, MetodoPagamento, Categoria } from '../types';
-import * as LucideIcons from 'lucide-react';
+import type {
+  Produto,
+  ItemComanda,
+  Pagamento,
+  MetodoPagamento,
+  Categoria,
+  SubComandaMesa
+} from '../types';
+import {
+  COMANDA_ID_PADRAO,
+  criarIdComandaPorCartao,
+  ehComandaAvulsa,
+  extrairSubcomandasDaMesa,
+  formatarIdentificacaoLocal,
+  limparNumeroCartao,
+  obterNumeroCartaoAvulsa,
+  serializarSubcomandasParaNomeCliente
+} from '../utils/comandasUtils';
+import * as LucideIcons from '../utils/lucideIcons';
 
 function obterNomeIconeLucideCategoria(nomeCategoria?: string, nomeIcone?: string): string {
-  if (nomeIcone && nomeIcone !== 'Package' && nomeIcone in LucideIcons) {
-    return nomeIcone;
+  if (temIconeCategoriaRegistrado(nomeIcone)) {
+    return nomeIcone!;
   }
 
   const nome = (nomeCategoria || '')
@@ -77,8 +97,7 @@ function IconeCategoria({ nomeCategoria, categorias, className = '', size = 20 }
     (c) => c.nome.toLowerCase() === nomeCategoria.toLowerCase()
   );
   const iconeNome = obterNomeIconeLucideCategoria(nomeCategoria, categoriaDoBanco?.icone);
-  const IconeComponente =
-    (LucideIcons as unknown as Record<string, ElementType>)[iconeNome] || LucideIcons.Package;
+  const IconeComponente = MAPA_ICONES_CATEGORIA[iconeNome] || LucideIcons.Package;
 
   return <IconeComponente className={className} size={size} strokeWidth={1.75} />;
 }
@@ -90,13 +109,21 @@ const extrairNomeCategoria = (categoria: unknown): string => {
   return String(categoria);
 };
 
-const agruparItensParaInterface = (itens: ItemComanda[]): ItemComanda[] => {
-  const mapa = new Map<number, ItemComanda>();
+const agruparItensParaInterface = (
+  itens: ItemComanda[],
+  fallbackComandaId = COMANDA_ID_PADRAO,
+  fallbackNumeroComanda = '',
+  fallbackNomeCliente = ''
+): ItemComanda[] => {
+  const mapa = new Map<string, ItemComanda>();
 
-  itens.forEach(item => {
+  itens.forEach((item) => {
+    const cmdId = item.comandaId || fallbackComandaId;
     const prodId = item.produto.id;
-    if (mapa.has(prodId)) {
-      const existente = mapa.get(prodId)!;
+    const chave = `${cmdId}__${prodId}`;
+
+    if (mapa.has(chave)) {
+      const existente = mapa.get(chave)!;
 
       let novoStatus: 'pronto' | 'pendente' | 'preparo' | 'entregue';
       if (existente.statusCozinha === 'pronto' || item.statusCozinha === 'pronto') {
@@ -109,45 +136,230 @@ const agruparItensParaInterface = (itens: ItemComanda[]): ItemComanda[] => {
         novoStatus = 'entregue';
       }
 
-      mapa.set(prodId, {
+      mapa.set(chave, {
         ...existente,
+        comandaId: cmdId,
+        numeroComanda: item.numeroComanda || existente.numeroComanda || fallbackNumeroComanda,
+        nomeClienteComanda:
+          item.nomeClienteComanda || existente.nomeClienteComanda || fallbackNomeCliente,
         quantidade: existente.quantidade + item.quantidade,
         statusCozinha: novoStatus,
-        observacao: item.observacao 
-          ? (existente.observacao && existente.observacao !== item.observacao 
-              ? `${existente.observacao} | ${item.observacao}` 
-              : item.observacao)
+        observacao: item.observacao
+          ? existente.observacao && existente.observacao !== item.observacao
+            ? `${existente.observacao} | ${item.observacao}`
+            : item.observacao
           : existente.observacao
       });
     } else {
-      mapa.set(prodId, { ...item });
+      mapa.set(chave, {
+        ...item,
+        comandaId: cmdId,
+        numeroComanda: item.numeroComanda || fallbackNumeroComanda,
+        nomeClienteComanda: item.nomeClienteComanda || fallbackNomeCliente
+      });
     }
   });
   return Array.from(mapa.values());
 };
 
+function calcularAlteracoesPendentes(
+  mesaAtual: ReturnType<typeof useAppContext>['mesas'][number] | undefined,
+  mesaIdCarregada: number | null,
+  subcomandas: SubComandaMesa[],
+  itensPedidos: ItemComanda[]
+): boolean {
+  if (!mesaAtual || mesaAtual.numero !== mesaIdCarregada) return false;
+
+  const nomeAtualSerializado =
+    subcomandas.length === 1 && !subcomandas[0].numeroComanda
+      ? subcomandas[0].nomeCliente.trim()
+      : serializarSubcomandasParaNomeCliente(subcomandas);
+  if (nomeAtualSerializado !== (mesaAtual.nomeCliente || '').trim()) return true;
+
+  const subPrincipal = extrairSubcomandasDaMesa(mesaAtual)[0];
+  const fallbackId =
+    subPrincipal?.id ||
+    (ehComandaAvulsa(mesaAtual.numero)
+      ? criarIdComandaPorCartao(obterNumeroCartaoAvulsa(mesaAtual.numero))
+      : COMANDA_ID_PADRAO);
+  const originais = agruparItensParaInterface(
+    mesaAtual.itens || [],
+    fallbackId,
+    subPrincipal?.numeroComanda || '',
+    subPrincipal?.nomeCliente || ''
+  );
+  if (originais.length !== itensPedidos.length) return true;
+
+  const mapaOriginais = new Map(
+    originais.map((i) => [`${i.comandaId || fallbackId}__${i.produto.id}`, i])
+  );
+  return itensPedidos.some((atual) => {
+    const chave = `${atual.comandaId || fallbackId}__${atual.produto.id}`;
+    const orig = mapaOriginais.get(chave);
+    if (!orig) return true;
+    return (
+      orig.quantidade !== atual.quantidade ||
+      (orig.observacao || '') !== (atual.observacao || '')
+    );
+  });
+}
+
 export function Comanda() {
   const { idMesa } = useParams();
+  const [searchParams] = useSearchParams();
+  const comandaQueryParam = searchParams.get('comanda');
   const navigate = useNavigate();
   const contexto = useAppContext();
-  
-  const mesaAtual = contexto.mesas.find(m => m.numero === Number(idMesa));
+
+  const numeroMesaAtual = Number(idMesa);
+  const infoLocal = formatarIdentificacaoLocal(numeroMesaAtual);
+  const mesaAtual = contexto.mesas.find((m) => m.numero === numeroMesaAtual);
   const categorias = useMemo(() => contexto.categorias || [], [contexto.categorias]);
 
   const [itensPedidos, setItensPedidos] = useState<ItemComanda[]>([]);
-  const [nomeCliente, setNomeCliente] = useState<string>('');
+  const [subcomandas, setSubcomandas] = useState<SubComandaMesa[]>([]);
+  const [comandaAtivaId, setComandaAtivaId] = useState<string>(COMANDA_ID_PADRAO);
+  const [visaoGeralMesa, setVisaoGeralMesa] = useState(false);
   const [mesaIdCarregada, setMesaIdCarregada] = useState<number | null>(null);
+
+  const [modalListaComandasAberto, setModalListaComandasAberto] = useState(false);
+  const [comandaListaExpandidaId, setComandaListaExpandidaId] = useState<string | null>(null);
+  const [buscaListaComandas, setBuscaListaComandas] = useState('');
+  const [cupomVisualSubcomanda, setCupomVisualSubcomanda] = useState<SubComandaMesa | null>(null);
+
+  const [modalSubcomanda, setModalSubcomanda] = useState<{
+    aberto: boolean;
+    editandoId?: string;
+  }>({ aberto: false });
+  const [subCartaoInput, setSubCartaoInput] = useState('');
+  const [subNomeInput, setSubNomeInput] = useState('');
+  const [erroSubcomanda, setErroSubcomanda] = useState<string | null>(null);
+  const [salvandoSubcomanda, setSalvandoSubcomanda] = useState(false);
 
   useEffect(() => {
     if (mesaAtual && mesaAtual.numero !== mesaIdCarregada) {
       const id = setTimeout(() => {
-        setItensPedidos(agruparItensParaInterface(mesaAtual.itens || []));
-        setNomeCliente(mesaAtual.nomeCliente || '');
+        const subsExtraidas = extrairSubcomandasDaMesa(mesaAtual);
+        const listaInicial: SubComandaMesa[] =
+          subsExtraidas.length > 0
+            ? subsExtraidas
+            : [
+                {
+                  id: ehComandaAvulsa(mesaAtual.numero)
+                    ? criarIdComandaPorCartao(obterNumeroCartaoAvulsa(mesaAtual.numero))
+                    : COMANDA_ID_PADRAO,
+                  numeroComanda: ehComandaAvulsa(mesaAtual.numero)
+                    ? obterNumeroCartaoAvulsa(mesaAtual.numero)
+                    : '',
+                  nomeCliente: '',
+                  criadoEm: new Date().toISOString()
+                }
+              ];
+
+        const principal = listaInicial[0];
+        const queryValida =
+          comandaQueryParam && listaInicial.some((s) => s.id === comandaQueryParam)
+            ? comandaQueryParam
+            : null;
+
+        setSubcomandas(listaInicial);
+        if (queryValida) {
+          setComandaAtivaId(queryValida);
+          setVisaoGeralMesa(false);
+        } else {
+          setComandaAtivaId((atual) =>
+            listaInicial.some((s) => s.id === atual) ? atual : principal.id
+          );
+          setVisaoGeralMesa(listaInicial.length > 1);
+        }
+        setItensPedidos(
+          agruparItensParaInterface(
+            mesaAtual.itens || [],
+            principal.id,
+            principal.numeroComanda,
+            principal.nomeCliente
+          )
+        );
         setMesaIdCarregada(mesaAtual.numero);
       }, 0);
       return () => clearTimeout(id);
     }
-  }, [mesaAtual, mesaIdCarregada]);
+  }, [mesaAtual, mesaIdCarregada, comandaQueryParam]);
+
+  useEffect(() => {
+    if (
+      mesaIdCarregada === numeroMesaAtual &&
+      comandaQueryParam &&
+      subcomandas.some((s) => s.id === comandaQueryParam)
+    ) {
+      const id = setTimeout(() => {
+        setComandaAtivaId(comandaQueryParam);
+        setVisaoGeralMesa(false);
+      }, 0);
+      return () => clearTimeout(id);
+    }
+  }, [comandaQueryParam, mesaIdCarregada, numeroMesaAtual, subcomandas]);
+
+  const modoVisaoGeralAtivo = visaoGeralMesa && subcomandas.length > 1;
+
+  const subcomandaAtiva: SubComandaMesa = useMemo(() => {
+    const encontrada = subcomandas.find((s) => s.id === comandaAtivaId);
+    if (encontrada) return encontrada;
+    if (subcomandas.length > 0) return subcomandas[0];
+    return {
+      id: COMANDA_ID_PADRAO,
+      numeroComanda: ehComandaAvulsa(numeroMesaAtual)
+        ? obterNumeroCartaoAvulsa(numeroMesaAtual)
+        : '',
+      nomeCliente: '',
+      criadoEm: ''
+    };
+  }, [subcomandas, comandaAtivaId, numeroMesaAtual]);
+
+  const nomeCliente = subcomandaAtiva.nomeCliente;
+
+  const itensDaSubcomandaAtiva = useMemo(
+    () =>
+      itensPedidos.filter(
+        (item) => (item.comandaId || COMANDA_ID_PADRAO) === subcomandaAtiva.id
+      ),
+    [itensPedidos, subcomandaAtiva.id]
+  );
+
+  const itensListaExibicao = modoVisaoGeralAtivo ? itensPedidos : itensDaSubcomandaAtiva;
+
+  const temProntoPendenteComanda = useMemo(
+    () =>
+      itensPedidos.some(
+        (i) =>
+          i.statusCozinha === 'pronto' &&
+          (modoVisaoGeralAtivo || (i.comandaId || COMANDA_ID_PADRAO) !== subcomandaAtiva.id)
+      ),
+    [itensPedidos, modoVisaoGeralAtivo, subcomandaAtiva.id]
+  );
+
+  const subcomandasFiltradasLista = useMemo(() => {
+    const termo = buscaListaComandas.trim().toLowerCase();
+    if (!termo) return subcomandas;
+    return subcomandas.filter(
+      (s) =>
+        (s.numeroComanda || '').toLowerCase().includes(termo) ||
+        (s.nomeCliente || '').toLowerCase().includes(termo)
+    );
+  }, [subcomandas, buscaListaComandas]);
+
+  const dadosCupomVisual = useMemo(() => {
+    if (!cupomVisualSubcomanda) return null;
+    const itensCupom = itensPedidos.filter(
+      (i) => (i.comandaId || COMANDA_ID_PADRAO) === cupomVisualSubcomanda.id
+    );
+    const totalCupom = itensCupom.reduce(
+      (acc, i) => acc + i.produto.preco * i.quantidade,
+      0
+    );
+    const qtdCupom = itensCupom.reduce((acc, i) => acc + i.quantidade, 0);
+    return { itensCupom, totalCupom, qtdCupom };
+  }, [cupomVisualSubcomanda, itensPedidos]);
 
   const cardapioAtivo = useMemo(() => (contexto.produtos || []).filter(p => p.ativo !== false && p.id !== 999), [contexto.produtos]);
   
@@ -203,6 +415,9 @@ export function Comanda() {
   const [pagamentosLancados, setPagamentosLancados] = useState<Pagamento[]>([]);
   const [valorDigitado, setValorDigitado] = useState('');
   const [consumoAberto, setConsumoAberto] = useState(false);
+  const [divisaoPessoas, setDivisaoPessoas] = useState<number>(1);
+  const [modalTransferirAberto, setModalTransferirAberto] = useState<boolean>(false);
+  const [transferindoMesa, setTransferindoMesa] = useState<boolean>(false);
   const [alertaValor, setAlertaValor] = useState<{
     tipo: 'menor' | 'maior';
     lancado: number;
@@ -210,13 +425,204 @@ export function Comanda() {
     diferenca: number;
   } | null>(null);
 
-  const manipularProduto = (produto: Produto, acao: 'mais' | 'menos') => {
-    setItensPedidos(prev => {
-      const existe = prev.find(item => item.produto.id === produto.id);
+  const mesasLivres = useMemo(
+    () =>
+      (contexto.mesas || []).filter(
+        (m) => !ehComandaAvulsa(m.numero) && m.status === 'livre' && m.numero !== numeroMesaAtual
+      ),
+    [contexto.mesas, numeroMesaAtual]
+  );
+
+  const obterNomeSerializado = (listaSubs: SubComandaMesa[]): string => {
+    if (listaSubs.length === 1 && !listaSubs[0].numeroComanda) {
+      return listaSubs[0].nomeCliente.trim();
+    }
+    return serializarSubcomandasParaNomeCliente(listaSubs);
+  };
+
+  const handleTransferirParaMesa = async (numeroDestino: number) => {
+    if (transferindoMesa) return;
+    setTransferindoMesa(true);
+    try {
+      await contexto.salvarComanda(
+        numeroMesaAtual,
+        itensPedidos,
+        obterNomeSerializado(subcomandas)
+      );
+      await contexto.transferirMesa(numeroMesaAtual, numeroDestino);
+      setModalTransferirAberto(false);
+      setMesaIdCarregada(null);
+      navigate(`/comanda/${numeroDestino}`, { replace: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao transferir guarda-sol.';
+      dispararToast(msg, 'alerta');
+    } finally {
+      setTransferindoMesa(false);
+    }
+  };
+
+  const abrirModalNovaSubcomanda = () => {
+    setSubCartaoInput('');
+    setSubNomeInput('');
+    setErroSubcomanda(null);
+    setModalSubcomanda({ aberto: true });
+  };
+
+  const abrirModalEditarSubcomanda = (sub: SubComandaMesa) => {
+    setSubCartaoInput(sub.numeroComanda || '');
+    setSubNomeInput(sub.nomeCliente || '');
+    setErroSubcomanda(null);
+    setModalSubcomanda({ aberto: true, editandoId: sub.id });
+  };
+
+  const handleConfirmarSubcomanda = async () => {
+    if (salvandoSubcomanda) return;
+    const editandoId = modalSubcomanda.editandoId;
+    const subOriginal = editandoId ? subcomandas.find((s) => s.id === editandoId) : undefined;
+    const permiteSemNumero = Boolean(
+      editandoId && subcomandas.length === 1 && !subOriginal?.numeroComanda
+    );
+
+    const cartaoLimpo = limparNumeroCartao(subCartaoInput);
+    const nomeLimpo = subNomeInput.replace(/\|/g, ' ').trim().toUpperCase();
+
+    if (!cartaoLimpo && (!permiteSemNumero || subCartaoInput.trim().length > 0)) {
+      setErroSubcomanda('Informe o número da comanda (1 a 99999).');
+      return;
+    }
+    if (!nomeLimpo) {
+      setErroSubcomanda('Informe o nome do cliente para identificar a comanda.');
+      return;
+    }
+
+    if (cartaoLimpo) {
+      const conflitoLocal = subcomandas.find(
+        (s) => s.id !== editandoId && limparNumeroCartao(s.numeroComanda) === cartaoLimpo
+      );
+      if (conflitoLocal) {
+        setErroSubcomanda(`A comanda #${cartaoLimpo} já está aberta nesta mesa.`);
+        return;
+      }
+    }
+
+    setSalvandoSubcomanda(true);
+    try {
+      if (cartaoLimpo) {
+        const validacaoGlobal = await contexto.verificarCartaoComandaDisponivelRealtime(
+          cartaoLimpo,
+          editandoId
+        );
+        if (!validacaoGlobal.disponivel) {
+          setErroSubcomanda(
+            `A comanda #${cartaoLimpo} já está em uso em ${validacaoGlobal.localConflito}. Escolha outro número.`
+          );
+          setSalvandoSubcomanda(false);
+          return;
+        }
+      }
+
+      const novoId = cartaoLimpo ? criarIdComandaPorCartao(cartaoLimpo) : COMANDA_ID_PADRAO;
+      let novasSubs: SubComandaMesa[];
+      let novosItens: ItemComanda[];
+
+      if (editandoId) {
+        novasSubs = subcomandas.map((s) =>
+          s.id === editandoId
+            ? { ...s, id: novoId, numeroComanda: cartaoLimpo, nomeCliente: nomeLimpo }
+            : s
+        );
+        novosItens = itensPedidos.map((item) =>
+          (item.comandaId || COMANDA_ID_PADRAO) === editandoId
+            ? {
+                ...item,
+                comandaId: novoId,
+                numeroComanda: cartaoLimpo,
+                nomeClienteComanda: nomeLimpo
+              }
+            : item
+        );
+      } else {
+        const nova: SubComandaMesa = {
+          id: novoId,
+          numeroComanda: cartaoLimpo,
+          nomeCliente: nomeLimpo,
+          criadoEm: new Date().toISOString()
+        };
+        novasSubs = [...subcomandas, nova];
+        novosItens = itensPedidos;
+      }
+
+      await contexto.salvarComanda(numeroMesaAtual, novosItens, obterNomeSerializado(novasSubs));
+      setSubcomandas(novasSubs);
+      setItensPedidos(novosItens);
+      setComandaAtivaId(novoId);
+      setVisaoGeralMesa(false);
+      setComandaListaExpandidaId(novoId);
+      setModalSubcomanda({ aberto: false });
+      if (!editandoId) {
+        setModalListaComandasAberto(false);
+      }
+      dispararToast(
+        editandoId
+          ? `${cartaoLimpo ? `Comanda #${cartaoLimpo}` : 'Cliente'} atualizado!`
+          : `Comanda #${cartaoLimpo} aberta para ${nomeLimpo}!`
+      );
+    } catch (err) {
+      setErroSubcomanda(err instanceof Error ? err.message : 'Erro ao gravar comanda.');
+    } finally {
+      setSalvandoSubcomanda(false);
+    }
+  };
+
+  const handleRemoverSubcomandaVazia = async (subId: string) => {
+    if (subcomandas.length <= 1) return;
+    const temItens = itensPedidos.some((i) => (i.comandaId || COMANDA_ID_PADRAO) === subId);
+    if (temItens) {
+      dispararToast('Feche ou zere os itens antes de remover a comanda.', 'alerta');
+      return;
+    }
+    const novasSubs = subcomandas.filter((s) => s.id !== subId);
+    setSubcomandas(novasSubs);
+    if (comandaAtivaId === subId) {
+      setComandaAtivaId(novasSubs[0].id);
+    }
+    try {
+      await contexto.salvarComanda(
+        numeroMesaAtual,
+        itensPedidos,
+        obterNomeSerializado(novasSubs)
+      );
+      dispararToast('Comanda removida da mesa.');
+    } catch (err) {
+      dispararToast(err instanceof Error ? err.message : 'Erro ao atualizar mesa.', 'alerta');
+    }
+  };
+
+  const manipularProduto = (produto: Produto, acao: 'mais' | 'menos', comandaIdExplicito?: string) => {
+    if (acao === 'mais' && !comandaIdExplicito && modoVisaoGeralAtivo) {
+      setComandaListaExpandidaId(subcomandaAtiva.id);
+      setBuscaListaComandas('');
+      setModalListaComandasAberto(true);
+      dispararToast('Selecione em qual comanda deseja lançar o item', 'alerta');
+      return;
+    }
+
+    const alvoComandaId = comandaIdExplicito || subcomandaAtiva.id;
+    const subAlvo = subcomandas.find((s) => s.id === alvoComandaId) || subcomandaAtiva;
+
+    setItensPedidos((prev) => {
+      const existe = prev.find(
+        (item) =>
+          item.produto.id === produto.id &&
+          (item.comandaId || COMANDA_ID_PADRAO) === alvoComandaId
+      );
+
       if (acao === 'mais') {
         if (produto.estoque !== undefined) {
-          const qtdAtualNaMesa = existe ? existe.quantidade : 0;
-          if (qtdAtualNaMesa >= produto.estoque) {
+          const qtdTotalNaMesa = prev
+            .filter((i) => i.produto.id === produto.id)
+            .reduce((acc, i) => acc + i.quantidade, 0);
+          if (qtdTotalNaMesa >= produto.estoque) {
             dispararToast(
               `Sem estoque! Restam ${produto.estoque} un. de ${produto.nome.toUpperCase()}.`,
               'alerta'
@@ -226,45 +632,107 @@ export function Comanda() {
         }
         dispararToast(`+1 ${produto.nome.toUpperCase()} adicionado`);
         if (existe) {
-          return prev.map(item => item.produto.id === produto.id ? { ...item, quantidade: item.quantidade + 1 } : item);
+          return prev.map((item) =>
+            item.produto.id === produto.id &&
+            (item.comandaId || COMANDA_ID_PADRAO) === alvoComandaId
+              ? { ...item, quantidade: item.quantidade + 1 }
+              : item
+          );
         }
-        return [...prev, { id: `item_ui_${Date.now()}`, produto, quantidade: 1, statusCozinha: 'pendente' }];
-      } else {
-        if (!existe) return prev;
-        dispararToast(`${produto.nome.toUpperCase()} atualizado`);
-        if (existe.quantidade > 1) {
-          return prev.map(item => item.produto.id === produto.id ? { ...item, quantidade: item.quantidade - 1 } : item);
-        }
-        return prev.filter(item => item.produto.id !== produto.id);
+        return [
+          ...prev,
+          {
+            id: `item_ui_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            produto,
+            quantidade: 1,
+            statusCozinha: 'pendente',
+            comandaId: subAlvo.id,
+            numeroComanda: subAlvo.numeroComanda,
+            nomeClienteComanda: subAlvo.nomeCliente
+          }
+        ];
       }
+
+      if (!existe) return prev;
+      dispararToast(`${produto.nome.toUpperCase()} atualizado`);
+      if (existe.quantidade > 1) {
+        return prev.map((item) =>
+          item.produto.id === produto.id &&
+          (item.comandaId || COMANDA_ID_PADRAO) === alvoComandaId
+            ? { ...item, quantidade: item.quantidade - 1 }
+            : item
+        );
+      }
+      return prev.filter(
+        (item) =>
+          !(
+            item.produto.id === produto.id &&
+            (item.comandaId || COMANDA_ID_PADRAO) === alvoComandaId
+          )
+      );
     });
   };
 
   const salvarObservacao = () => {
     if (itemEditandoObs) {
-      setItensPedidos(prev => prev.map(item => item.id === itemEditandoObs.id ? { ...item, observacao: textoObs.trim() === '' ? undefined : textoObs } : item));
-      setItemEditandoObs(null); setTextoObs('');
-      dispararToast("Nota salva com sucesso!");
+      const cmdAlvo = itemEditandoObs.comandaId || COMANDA_ID_PADRAO;
+      setItensPedidos((prev) =>
+        prev.map((item) =>
+          item.id === itemEditandoObs.id && (item.comandaId || COMANDA_ID_PADRAO) === cmdAlvo
+            ? { ...item, observacao: textoObs.trim() === '' ? undefined : textoObs }
+            : item
+        )
+      );
+      setItemEditandoObs(null);
+      setTextoObs('');
+      dispararToast('Nota salva com sucesso!');
     }
   };
-  
-  const marcarComoEntregue = (produtoId: number) => {
-    const lotesProntosNoBanco = mesaAtual?.itens?.filter(
-      i => i.produto.id === produtoId && i.statusCozinha === 'pronto'
-    ) || [];
 
-    lotesProntosNoBanco.forEach(itemCru => {
-      contexto.atualizarStatusCozinha(Number(idMesa), itemCru.id, 'entregue');
-    });
+  const marcarComoEntregue = (produtoId: number, comandaIdAlvo = subcomandaAtiva.id) => {
+    const lotesProntosNoBanco =
+      mesaAtual?.itens?.filter(
+        (i) =>
+          i.produto.id === produtoId &&
+          i.statusCozinha === 'pronto' &&
+          (i.comandaId || COMANDA_ID_PADRAO) === comandaIdAlvo
+      ) || [];
 
-    setItensPedidos(prev => prev.map(item => 
-      item.produto.id === produtoId ? { ...item, statusCozinha: 'entregue' } : item
-    ));
-    dispararToast("Item marcado como entregue!");
+    if (lotesProntosNoBanco.length > 0 && contexto.atualizarStatusLoteCozinha) {
+      void contexto.atualizarStatusLoteCozinha(
+        numeroMesaAtual,
+        lotesProntosNoBanco.map((i) => i.id),
+        'entregue'
+      );
+    }
+
+    setItensPedidos((prev) =>
+      prev.map((item) =>
+        item.produto.id === produtoId &&
+        (item.comandaId || COMANDA_ID_PADRAO) === comandaIdAlvo
+          ? { ...item, statusCozinha: 'entregue' }
+          : item
+      )
+    );
+    dispararToast('Item marcado como entregue!');
   };
 
-  const valorTotalMenu = itensPedidos.reduce((total, item) => total + (item.produto.preco * item.quantidade), 0);
-  const quantidadeTotalItens = itensPedidos.reduce((total, item) => total + item.quantidade, 0);
+  const valorTotalMenu = itensDaSubcomandaAtiva.reduce(
+    (total, item) => total + item.produto.preco * item.quantidade,
+    0
+  );
+  const quantidadeTotalItens = itensDaSubcomandaAtiva.reduce(
+    (total, item) => total + item.quantidade,
+    0
+  );
+  const valorTotalGeralMesa = itensPedidos.reduce(
+    (total, item) => total + item.produto.preco * item.quantidade,
+    0
+  );
+  const quantidadeTotalItensMesa = itensPedidos.reduce(
+    (total, item) => total + item.quantidade,
+    0
+  );
   
   const taxaDigitada = useMemo(() => {
     const limpo = inputTaxa.replace(',', '.');
@@ -303,14 +771,22 @@ export function Comanda() {
 
   const handleConfirmarPedido = async () => {
     if (idMesa) {
-      await contexto.salvarComanda(Number(idMesa), itensPedidos, nomeCliente);
+      await contexto.salvarComanda(
+        numeroMesaAtual,
+        itensPedidos,
+        obterNomeSerializado(subcomandas)
+      );
       setStatusSalvo(true);
-      dispararToast("Comanda salva com sucesso!");
+      dispararToast('Comanda salva com sucesso!');
       setTimeout(() => setStatusSalvo(false), 2000);
     }
   };
 
-  const abrirModalFechamento = () => {
+  const abrirModalFechamento = (subIdOpcional?: string) => {
+    if (subIdOpcional) {
+      setComandaAtivaId(subIdOpcional);
+      setVisaoGeralMesa(false);
+    }
     setInputTaxa(valorTaxa > 0 ? valorTaxa.toString() : '');
     setInputDesconto('');
     setPagamentosLancados([]);
@@ -328,7 +804,27 @@ export function Comanda() {
     setEtapaModal(2);
   };
 
-  const handleImprimirComanda = async () => {
+  const imprimirCupomSubcomanda = async (
+    sub: SubComandaMesa,
+    itensAlvo: ItemComanda[],
+    opcoes?: {
+      taxa?: number;
+      desconto?: number;
+      total?: number;
+      pagamentos?: Pagamento[];
+      trocoValor?: number;
+      isPreConta?: boolean;
+    }
+  ) => {
+    const subtotalCalc = itensAlvo.reduce(
+      (acc, item) => acc + item.produto.preco * item.quantidade,
+      0
+    );
+    const taxa = opcoes?.taxa ?? 0;
+    const desconto = opcoes?.desconto ?? 0;
+    const total = opcoes?.total ?? Math.max(0, subtotalCalc + taxa - desconto);
+    const pagamentos = opcoes?.pagamentos ?? [];
+
     await imprimirCupomTermico({
       nomeEstabelecimento:
         contexto.dadosEmpresa?.nome_exibicao ||
@@ -336,16 +832,28 @@ export function Comanda() {
         NOME_PADRAO_SISTEMA,
       documentoEstabelecimento: contexto.dadosEmpresa?.documento || undefined,
       telefoneEstabelecimento: contexto.dadosEmpresa?.telefone || undefined,
-      numeroMesa: Number(idMesa),
-      nomeCliente: nomeCliente.trim() || 'Consumidor',
+      numeroMesa: numeroMesaAtual,
+      numeroComanda: sub.numeroComanda || undefined,
+      nomeCliente: sub.nomeCliente.trim() || 'Consumidor',
       garcomNome: contexto.garcomLogado?.nome || 'Equipe',
-      itens: itensPedidos,
-      subtotal: valorTotalMenu,
-      taxaGuardaSol: taxaDigitada,
+      itens: itensAlvo,
+      subtotal: subtotalCalc,
+      taxaGuardaSol: taxa,
+      desconto,
+      totalFinal: total,
+      pagamentos,
+      troco: opcoes?.trocoValor ?? 0,
+      isPreConta: opcoes?.isPreConta ?? pagamentos.length === 0
+    });
+  };
+
+  const handleImprimirComanda = async () => {
+    await imprimirCupomSubcomanda(subcomandaAtiva, itensDaSubcomandaAtiva, {
+      taxa: taxaDigitada,
       desconto: descontoCalculado,
-      totalFinal: totalCobrarFinal,
+      total: totalCobrarFinal,
       pagamentos: pagamentosLancados,
-      troco,
+      trocoValor: troco,
       isPreConta: pagamentosLancados.length === 0
     });
   };
@@ -399,8 +907,48 @@ export function Comanda() {
       return;
     }
 
-    await contexto.finalizarMesa(Number(idMesa), taxaDigitada, pagamentosLancados, descontoCalculado);
-    navigate('/');
+    if (temAlteracoesPendentes) {
+      await contexto.salvarComanda(
+        numeroMesaAtual,
+        itensPedidos,
+        obterNomeSerializado(subcomandas)
+      );
+    }
+
+    const { mesaContinuaOcupada } = await contexto.finalizarSubcomandaMesa({
+      numeroMesa: numeroMesaAtual,
+      comandaId: subcomandaAtiva.id,
+      numeroComanda: subcomandaAtiva.numeroComanda,
+      nomeCliente: subcomandaAtiva.nomeCliente,
+      itensSubcomanda: itensDaSubcomandaAtiva,
+      valorTaxa: taxaDigitada,
+      pagamentosRealizados: pagamentosLancados,
+      valorDesconto: descontoCalculado
+    });
+
+    if (mesaContinuaOcupada) {
+      const restantesSubs = subcomandas.filter((s) => s.id !== subcomandaAtiva.id);
+      setSubcomandas(restantesSubs);
+      setItensPedidos((prev) =>
+        prev.filter((i) => (i.comandaId || COMANDA_ID_PADRAO) !== subcomandaAtiva.id)
+      );
+      if (restantesSubs[0]) {
+        setComandaAtivaId(restantesSubs[0].id);
+      }
+      setEtapaModal(0);
+      setPagamentosLancados([]);
+      setInputTaxa('');
+      setInputDesconto('');
+      setValorDigitado('');
+      setValorTaxa(0);
+      setMesaIdCarregada(null);
+      dispararToast(
+        `Comanda ${subcomandaAtiva.numeroComanda ? `#${subcomandaAtiva.numeroComanda}` : ''} fechada! Demais comandas seguem abertas.`
+      );
+      return;
+    }
+
+    navigate('/mesas');
   };
 
   const formatarMoeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -437,28 +985,21 @@ export function Comanda() {
     });
   }, [cardapioAtivo, termoBuscaCardapio]);
 
-  const temAlteracoesPendentes = useMemo(() => {
-    if (!mesaAtual || mesaAtual.numero !== mesaIdCarregada) return false;
-    if (nomeCliente.trim() !== (mesaAtual.nomeCliente || '').trim()) return true;
-
-    const originais = agruparItensParaInterface(mesaAtual.itens || []);
-    if (originais.length !== itensPedidos.length) return true;
-
-    const mapaOriginais = new Map(originais.map((i) => [i.produto.id, i]));
-    return itensPedidos.some((atual) => {
-      const orig = mapaOriginais.get(atual.produto.id);
-      if (!orig) return true;
-      return (
-        orig.quantidade !== atual.quantidade ||
-        (orig.observacao || '') !== (atual.observacao || '')
-      );
-    });
-  }, [mesaAtual, mesaIdCarregada, nomeCliente, itensPedidos]);
+  const temAlteracoesPendentes = calcularAlteracoesPendentes(
+    mesaAtual,
+    mesaIdCarregada,
+    subcomandas,
+    itensPedidos
+  );
 
   const renderizarCardProduto = (produto: Produto) => {
     const estaEsgotado = produto.estoque !== undefined && produto.estoque <= 0;
     const catNome = extrairNomeCategoria(produto.categoria);
-    const qtdNaMesa = itensPedidos.find((i) => i.produto.id === produto.id)?.quantidade || 0;
+    const qtdNaMesa = modoVisaoGeralAtivo
+      ? itensPedidos
+          .filter((i) => i.produto.id === produto.id)
+          .reduce((acc, i) => acc + i.quantidade, 0)
+      : itensDaSubcomandaAtiva.find((i) => i.produto.id === produto.id)?.quantidade || 0;
 
     return (
       <button
@@ -714,28 +1255,132 @@ export function Comanda() {
         </div>
 
         {/* LADO DIREITO: RESUMO DA CONTA */}
-        <div className="w-full order-1 lg:order-2 lg:sticky lg:top-24 space-y-6">
-          
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none text-slate-400">
-              <LucideIcons.User size={18} strokeWidth={2.5}/>
-            </div>
-            <input 
-              type="text" 
-              placeholder="Nome do Cliente" 
-              value={nomeCliente} 
-              onChange={(e) => setNomeCliente(e.target.value)} 
-              className="w-full pl-12 pr-5 h-13 bg-white rounded-full shadow-sm border border-slate-200 focus:outline-none focus:border-teal-500 focus:ring-4 focus:ring-teal-100 font-sans text-slate-800 transition-all uppercase tracking-wide text-[12px]" 
-            />
+        <div className="w-full order-1 lg:order-2 lg:sticky lg:top-24 space-y-4">
+          {/* BARRA SUPERIOR DA COMANDA ATIVA + BOTÃO QUADRADO "COMANDA" + TROCAR */}
+          <div className="flex items-center gap-2">
+            {/* Identificação da Visão Geral ou da Comanda Ativa */}
+            {modoVisaoGeralAtivo ? (
+              <div className="flex-1 min-w-0 h-13 rounded-2xl bg-linear-to-b from-white to-slate-50/80 border border-slate-200/90 ring-1 ring-white/80 shadow-xs px-3.5 flex items-center gap-2.5 transition-all">
+                <div className="w-7 h-7 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
+                  <LucideIcons.Users size={15} strokeWidth={2.2} />
+                </div>
+                <span className="font-sans text-slate-800 uppercase tracking-wide text-xs font-bold truncate">
+                  Todas
+                </span>
+              </div>
+            ) : (
+              <div className="flex-1 min-w-0 h-13 rounded-2xl bg-linear-to-b from-white to-slate-50/80 border border-slate-200/90 ring-1 ring-white/80 shadow-xs pl-3.5 pr-2 flex items-center justify-between gap-2 transition-all">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  {subcomandaAtiva.numeroComanda ? (
+                    <span className="px-2.5 py-1 rounded-xl bg-slate-900 text-white text-xs font-bold tabular-nums shrink-0 shadow-2xs">
+                      #{subcomandaAtiva.numeroComanda}
+                    </span>
+                  ) : (
+                    <LucideIcons.User size={17} strokeWidth={2.2} className="text-emerald-700 shrink-0" />
+                  )}
+
+                  {subcomandaAtiva.numeroComanda ? (
+                    <span className="font-sans text-slate-800 uppercase tracking-wide text-xs font-bold truncate">
+                      {nomeCliente || 'Sem nome'}
+                    </span>
+                  ) : (
+                    <input
+                      type="text"
+                      placeholder="Nome do Cliente"
+                      value={nomeCliente}
+                      onChange={(e) => {
+                        const novoNome = e.target.value;
+                        setSubcomandas((prev) =>
+                          prev.map((s) =>
+                            s.id === subcomandaAtiva.id ? { ...s, nomeCliente: novoNome } : s
+                          )
+                        );
+                      }}
+                      className="w-full min-w-0 bg-transparent outline-none font-sans font-medium text-slate-800 uppercase tracking-wide text-xs"
+                    />
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => abrirModalEditarSubcomanda(subcomandaAtiva)}
+                  title="Editar identificação da comanda"
+                  aria-label="Editar comanda"
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                >
+                  <LucideIcons.Pencil size={13} strokeWidth={2} />
+                </button>
+              </div>
+            )}
+
+            {/* Botão Quadrado Compacto: Comanda (apenas ícone + contador) */}
+            <button
+              type="button"
+              onClick={() => {
+                setComandaListaExpandidaId(subcomandaAtiva.id);
+                setBuscaListaComandas('');
+                setModalListaComandasAberto(true);
+              }}
+              title="Ver comandas desta mesa"
+              aria-label="Gerenciar comandas da mesa"
+              className="relative w-13 h-13 rounded-2xl bg-linear-to-b from-white to-slate-50 hover:from-emerald-50 hover:to-emerald-100/70 border border-slate-200/90 hover:border-emerald-300 ring-1 ring-white/80 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center justify-center shrink-0 cursor-pointer group"
+            >
+              <LucideIcons.ReceiptText
+                size={19}
+                strokeWidth={2}
+                className="text-emerald-700 group-hover:scale-105 transition-transform"
+              />
+              <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-slate-900 text-white text-[10px] font-bold tabular-nums border-2 border-slate-50 flex items-center justify-center shadow-xs">
+                {subcomandas.length}
+              </span>
+              {temProntoPendenteComanda && (
+                <span className="absolute top-1 left-1 w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              )}
+            </button>
+
+            {/* Botão Quadrado Compacto: Trocar Guarda-Sol */}
+            {(mesaAtual?.status === 'ocupada' || itensPedidos.length > 0 || infoLocal.isAvulsa) && (
+              <button
+                type="button"
+                onClick={() => setModalTransferirAberto(true)}
+                title={
+                  infoLocal.isAvulsa
+                    ? 'Vincular esta comanda a um Guarda-Sol'
+                    : 'Trocar de Guarda-Sol / Transferir Mesa'
+                }
+                aria-label="Trocar de Guarda-Sol"
+                className="w-13 h-13 rounded-2xl bg-linear-to-b from-white to-slate-50 hover:from-slate-50 hover:to-slate-100 border border-slate-200/90 hover:border-slate-300 ring-1 ring-white/80 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer group"
+              >
+                <LucideIcons.ArrowLeftRight
+                  size={15}
+                  strokeWidth={2}
+                  className="text-slate-600 group-hover:text-emerald-700 transition-colors"
+                />
+                <span className="text-[9px] font-bold uppercase tracking-tight text-slate-600 leading-none">
+                  {infoLocal.isAvulsa ? 'Mesa' : 'Trocar'}
+                </span>
+              </button>
+            )}
           </div>
 
           <section>
-            <button
-              type="button"
+            <div
+              role="button"
+              tabIndex={0}
               onClick={() => setMostrarItens(!mostrarItens)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setMostrarItens(!mostrarItens);
+                }
+              }}
               aria-expanded={mostrarItens}
-              className="w-full relative overflow-hidden rounded-4xl bg-linear-to-br from-emerald-900 to-emerald-950 border border-emerald-800/60 shadow-lg shadow-emerald-950/15 active:scale-[0.99] transition-all p-5 sm:p-6 text-left group cursor-pointer"
+              className="w-full relative overflow-hidden rounded-4xl bg-linear-to-br from-emerald-900 to-emerald-950 border border-emerald-800/60 shadow-lg shadow-emerald-950/15 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-300 p-5 sm:p-6 text-left group cursor-pointer"
             >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-emerald-300/40 to-transparent"
+              />
               <div
                 aria-hidden="true"
                 className="absolute -right-16 -top-16 w-48 h-48 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none"
@@ -745,27 +1390,59 @@ export function Comanda() {
                 className="absolute -left-12 -bottom-16 w-40 h-40 rounded-full bg-teal-400/10 blur-2xl pointer-events-none"
               />
               <div className="flex justify-between items-start relative z-10 select-none">
-                <div>
-                  <h2 className="text-emerald-200/80 text-[10px] font-medium uppercase tracking-[0.2em] mb-1.5">
-                    <span>Total da Mesa</span>
+                <div className="min-w-0 pr-2">
+                  <h2 className="text-emerald-200/85 text-[10px] font-medium uppercase tracking-[0.2em] mb-1.5 truncate">
+                    <span>
+                      {modoVisaoGeralAtivo
+                        ? `Total da Mesa (${subcomandas.length} Comandas)`
+                        : subcomandaAtiva.numeroComanda
+                          ? `Total Comanda #${subcomandaAtiva.numeroComanda}${
+                              nomeCliente ? ` • ${nomeCliente}` : ''
+                            }`
+                          : 'Total da Mesa'}
+                    </span>
                   </h2>
                   <p className="text-3xl sm:text-4xl font-semibold tracking-tight text-white tabular-nums leading-none">
-                    <span>{formatarMoeda(valorTotalMenu)}</span>
+                    <span>
+                      {formatarMoeda(modoVisaoGeralAtivo ? valorTotalGeralMesa : valorTotalMenu)}
+                    </span>
                   </p>
                 </div>
                 <div
-                  className={`w-9 h-9 rounded-full bg-white/10 border border-white/15 flex items-center justify-center transition-transform duration-300 ease-out text-emerald-100 ${
+                  className={`w-9 h-9 rounded-full bg-white/10 border border-white/15 flex items-center justify-center transition-transform duration-300 ease-out text-emerald-100 shrink-0 ${
                     mostrarItens ? 'rotate-180' : ''
                   }`}
                 >
                   <LucideIcons.ChevronDown size={18} strokeWidth={2} />
                 </div>
               </div>
-              <div className="mt-4 inline-flex items-center gap-2 text-emerald-100 text-[10px] font-medium uppercase tracking-widest relative z-10 bg-emerald-500/20 border border-emerald-400/20 px-3 py-1.5 rounded-full select-none">
-                <span className="flex h-2 w-2 rounded-full bg-emerald-300 animate-pulse"></span>
-                <span>{quantidadeTotalItens} {quantidadeTotalItens === 1 ? 'Item Adicionado' : 'Itens Adicionados'}</span>
+              <div className="mt-4 flex flex-wrap items-center gap-2 relative z-10 select-none">
+                <div className="inline-flex items-center gap-2 text-emerald-100 text-[10px] font-medium uppercase tracking-widest bg-emerald-500/20 border border-emerald-400/20 px-3 py-1.5 rounded-full">
+                  <span className="flex h-2 w-2 rounded-full bg-emerald-300 animate-pulse"></span>
+                  <span>
+                    {modoVisaoGeralAtivo
+                      ? `${quantidadeTotalItensMesa} ${
+                          quantidadeTotalItensMesa === 1 ? 'Item na Mesa' : 'Itens na Mesa'
+                        }`
+                      : `${quantidadeTotalItens} ${
+                          quantidadeTotalItens === 1 ? 'Item Adicionado' : 'Itens Adicionados'
+                        }`}
+                  </span>
+                </div>
+                {subcomandas.length > 1 && !modoVisaoGeralAtivo && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setVisaoGeralMesa(true);
+                    }}
+                    className="text-[10px] font-semibold text-emerald-100 hover:text-white bg-white/12 hover:bg-white/20 border border-white/20 px-2.5 py-1.5 rounded-full tabular-nums transition-colors cursor-pointer"
+                  >
+                    Total da Mesa: {formatarMoeda(valorTotalGeralMesa)}
+                  </button>
+                )}
               </div>
-            </button>
+            </div>
 
             <div
               className={`grid transition-all duration-300 ease-out ${
@@ -776,23 +1453,33 @@ export function Comanda() {
             >
               <div className="overflow-hidden">
                 <div className="bg-white rounded-4xl border border-slate-200/80 p-2.5 shadow-sm lg:max-h-[50vh] lg:overflow-y-auto scrollbar-hide">
-                  {itensPedidos.length === 0 ? (
+                  {itensListaExibicao.length === 0 ? (
                     <p className="text-center py-8 text-slate-400 text-[11px] font-medium uppercase tracking-widest select-none">
-                      <span>Nenhum item na mesa.</span>
+                      <span>Nenhum item nesta comanda.</span>
                     </p>
                   ) : (
                     <div className="space-y-2">
-                      {itensPedidos.map((item) => {
+                      {itensListaExibicao.map((item) => {
                         const itemCatNome = extrairNomeCategoria(item.produto.categoria);
-                        const produtoCatalogo = cardapioAtivo.find((p) => p.id === item.produto.id);
+                        const produtoCatalogo = cardapioAtivo.find(
+                          (p) => p.id === item.produto.id
+                        );
                         const tamanhoItem = (
                           item.produto.subcategoria ||
                           produtoCatalogo?.subcategoria ||
                           ''
                         ).trim();
+                        const cmdIdItem = item.comandaId || COMANDA_ID_PADRAO;
+                        const subItem = subcomandas.find((s) => s.id === cmdIdItem);
+                        const etiquetaComandaItem = subItem?.numeroComanda
+                          ? `#${subItem.numeroComanda} ${subItem.nomeCliente || ''}`.trim()
+                          : subItem?.nomeCliente || item.nomeClienteComanda || 'Principal';
 
                         return (
-                          <div key={item.id} className="flex flex-col p-2 bg-slate-50 rounded-3xl border border-slate-100 relative overflow-hidden">
+                          <div
+                            key={item.id}
+                            className="flex flex-col p-2 bg-slate-50 rounded-3xl border border-slate-100 relative overflow-hidden"
+                          >
                             <div className="flex items-start gap-3">
                               <div className="shrink-0">
                                 {item.produto.imagem_url ? (
@@ -803,7 +1490,11 @@ export function Comanda() {
                                   />
                                 ) : (
                                   <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/80 flex items-center justify-center text-slate-400 shadow-2xs">
-                                    <IconeCategoria nomeCategoria={itemCatNome} categorias={categorias} size={20} />
+                                    <IconeCategoria
+                                      nomeCategoria={itemCatNome}
+                                      categorias={categorias}
+                                      size={20}
+                                    />
                                   </div>
                                 )}
                               </div>
@@ -811,6 +1502,11 @@ export function Comanda() {
                               <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5 min-h-14">
                                 <div className="flex items-start justify-between gap-2 w-full select-none">
                                   <div className="flex flex-col min-w-0">
+                                    {modoVisaoGeralAtivo && (
+                                      <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 rounded-md self-start mb-1 truncate max-w-full">
+                                        {etiquetaComandaItem}
+                                      </span>
+                                    )}
                                     <span className="font-medium text-slate-700 text-xs leading-tight uppercase truncate">
                                       <span>{item.produto.nome}</span>
                                     </span>
@@ -847,7 +1543,9 @@ export function Comanda() {
                                   <div className="flex items-center gap-1.5 bg-white p-1 rounded-full border border-slate-200/90 shadow-2xs shrink-0">
                                     <button
                                       type="button"
-                                      onClick={() => manipularProduto(item.produto, 'menos')}
+                                      onClick={() =>
+                                        manipularProduto(item.produto, 'menos', cmdIdItem)
+                                      }
                                       aria-label="Diminuir quantidade"
                                       className="w-6 h-6 flex items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-500 active:scale-95 transition-all cursor-pointer"
                                     >
@@ -858,7 +1556,9 @@ export function Comanda() {
                                     </span>
                                     <button
                                       type="button"
-                                      onClick={() => manipularProduto(item.produto, 'mais')}
+                                      onClick={() =>
+                                        manipularProduto(item.produto, 'mais', cmdIdItem)
+                                      }
                                       aria-label="Aumentar quantidade"
                                       className="w-6 h-6 flex items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-700 active:scale-95 transition-all cursor-pointer"
                                     >
@@ -872,10 +1572,14 @@ export function Comanda() {
                             {item.statusCozinha === 'pronto' && (
                               <button
                                 type="button"
-                                onClick={() => marcarComoEntregue(item.produto.id)}
+                                onClick={() => marcarComoEntregue(item.produto.id, cmdIdItem)}
                                 className="mt-2.5 w-full bg-emerald-700 hover:bg-emerald-800 text-white py-2 rounded-3xl text-[10px] font-medium uppercase tracking-widest transition-all flex items-center justify-center gap-2 select-none shadow-xs cursor-pointer"
                               >
-                                <LucideIcons.BellRing size={13} strokeWidth={2} className="animate-bounce" />
+                                <LucideIcons.BellRing
+                                  size={13}
+                                  strokeWidth={2}
+                                  className="animate-bounce"
+                                />
                                 <span>Entregar na Mesa</span>
                               </button>
                             )}
@@ -896,11 +1600,26 @@ export function Comanda() {
         <div className="flex items-center gap-3 sm:gap-4 max-w-6xl mx-auto">
           <button
             type="button"
-            onClick={abrirModalFechamento}
+            onClick={() => {
+              if (modoVisaoGeralAtivo) {
+                setComandaListaExpandidaId(subcomandaAtiva.id);
+                setBuscaListaComandas('');
+                setModalListaComandasAberto(true);
+                dispararToast('Escolha qual comanda deseja fechar', 'alerta');
+                return;
+              }
+              abrirModalFechamento();
+            }}
             className="flex-1 bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 hover:border-rose-300 h-11 rounded-2xl font-semibold text-xs uppercase tracking-wider active:scale-95 transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
           >
             <LucideIcons.Receipt size={16} strokeWidth={2} />
-            <span>Fechar Conta</span>
+            <span>
+              {modoVisaoGeralAtivo
+                ? 'Fechar Comanda'
+                : subcomandaAtiva.numeroComanda
+                  ? `Fechar #${subcomandaAtiva.numeroComanda}`
+                  : 'Fechar Conta'}
+            </span>
           </button>
           <button
             type="button"
@@ -955,107 +1674,147 @@ export function Comanda() {
         </div>
       )}
 
-      {/* MODAL DE FECHAMENTO DE CONTA & PAGAMENTO (DESIGN MINIMALISTA) */}
+      {/* MODAL DE FECHAMENTO DE CONTA & PAGAMENTO (ESTILO FINTECH / IFOOD 5D) */}
       {etapaModal > 0 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
-          <div className="absolute inset-0" onClick={() => setEtapaModal(0)}></div>
-          <div className="bg-white rounded-3xl sm:rounded-4xl p-5 sm:p-6 w-full max-w-md shadow-2xl shadow-slate-900/10 border border-slate-100 relative z-50 overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200 font-sans">
-            
-            {/* CABEÇALHO PADRÃO CLEAN */}
-            <div className="flex items-start justify-between pb-3.5 border-b border-slate-100 mb-3.5 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-500 shrink-0 shadow-2xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
+          <div className="absolute inset-0" onClick={() => setEtapaModal(0)} />
+          <div className="relative z-50 w-full max-w-md max-h-[90dvh] rounded-3xl bg-slate-50 border border-slate-200/90 ring-1 ring-white/80 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200 font-sans">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent"
+            />
+
+            {/* CABEÇALHO EM SUPERFÍCIE BRANCA SEM QUEBRA DE LINHA */}
+            <div className="bg-white border-b border-slate-200/80 px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2.5 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-linear-to-b from-emerald-50 to-emerald-100/80 border border-emerald-200/80 text-emerald-700 shadow-2xs flex items-center justify-center shrink-0">
                   {etapaModal === 1 ? (
-                    <LucideIcons.Receipt size={18} strokeWidth={1.8} />
+                    <LucideIcons.Receipt size={18} strokeWidth={2} />
                   ) : (
-                    <LucideIcons.CreditCard size={18} strokeWidth={1.8} />
+                    <LucideIcons.CreditCard size={18} strokeWidth={2} />
                   )}
                 </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-[15px] font-semibold text-slate-800 tracking-tight">
-                      {etapaModal === 1 ? 'Fechar Comanda' : 'Baixa de Pagamento'}
-                    </h3>
-                    <span className="text-[10px] font-medium text-teal-700 bg-teal-50 border border-teal-100/80 px-2 py-0.5 rounded-md">
-                      Mesa {idMesa}
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-normal text-slate-400">
-                    {etapaModal === 1
-                      ? (nomeCliente ? `Cliente: ${nomeCliente}` : 'Valor Guarda-Sol e descontos')
-                      : `Total a pagar: ${formatarMoeda(totalCobrarFinal)}`}
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight leading-tight whitespace-nowrap">
+                    {etapaModal === 1 ? 'Fechar Comanda' : 'Pagamento'}
+                  </h3>
+                  <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                    {[
+                      infoLocal.rotulo,
+                      !infoLocal.isAvulsa && subcomandaAtiva.numeroComanda
+                        ? `#${subcomandaAtiva.numeroComanda}`
+                        : '',
+                      nomeCliente.trim() ? nomeCliente.trim().toUpperCase() : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5">
+
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={handleImprimirComanda}
-                  className="h-8 px-2.5 rounded-full bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-800 text-xs font-medium flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                  className="h-8 px-3 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                   title="Imprimir Conta de Consumo"
                 >
-                  <LucideIcons.Printer size={14} strokeWidth={1.9} />
+                  <LucideIcons.Printer size={13} strokeWidth={2} />
                   <span>Imprimir</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setEtapaModal(0)}
-                  className="w-8 h-8 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-all active:scale-90"
+                  aria-label="Fechar"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-700 flex items-center justify-center transition-colors active:scale-90 cursor-pointer shrink-0"
                 >
                   <LucideIcons.X size={15} strokeWidth={2} />
                 </button>
               </div>
             </div>
 
-            {/* ETAPA 1: AJUSTES DA COMANDA (CONSUMO EXPANSÍVEL + VALOR GUARDA-SOL + DESCONTO + RESUMO) */}
-            {etapaModal === 1 && (
-              <div className="flex flex-col space-y-2.5 overflow-y-auto pr-0.5">
-                {/* BLOCO: CONSUMO DA MESA (CLICÁVEL COM EFEITO SLIDE UP/DOWN) */}
-                <div className="bg-slate-50/70 border border-slate-100/90 rounded-2xl overflow-hidden transition-colors">
-                  <button
-                    type="button"
-                    onClick={() => setConsumoAberto(prev => !prev)}
-                    className="w-full p-3 flex items-center justify-between text-left hover:bg-slate-100/60 transition-colors active:scale-[0.99]"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-white border border-slate-200/60 flex items-center justify-center text-slate-500 shadow-2xs shrink-0">
-                        <LucideIcons.ShoppingBag size={15} strokeWidth={1.8} />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-slate-700 leading-tight">Consumo da Mesa</p>
-                        <p className="text-[10px] text-slate-400">
-                          {quantidadeTotalItens} {quantidadeTotalItens === 1 ? 'item lançado' : 'itens lançados'} • Toque para {consumoAberto ? 'recolher' : 'ver itens'}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-sm font-semibold text-slate-700 tabular-nums">
-                        {formatarMoeda(valorTotalMenu)}
-                      </span>
-                      <div
-                        className={`w-6 h-6 rounded-full bg-white border border-slate-200/70 flex items-center justify-center text-slate-400 transition-transform duration-300 ${
-                          consumoAberto ? 'rotate-180 text-slate-700' : ''
-                        }`}
-                      >
-                        <LucideIcons.ChevronDown size={13} strokeWidth={2.2} />
-                      </div>
-                    </div>
-                  </button>
+            {/* CORPO COM CONTRASTE MODERNO (CARD HERO 5D + CARTÕES ELEVADOS) */}
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3">
+              {/* CARD HERO 5D: RESUMO DE VALOR */}
+              <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-900 via-emerald-950 to-slate-950 text-white p-4 shadow-md shadow-emerald-950/15 border border-emerald-800/50">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-6 top-0 h-px bg-linear-to-r from-transparent via-emerald-300/40 to-transparent"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-10 -top-10 w-36 h-36 rounded-full bg-radial from-emerald-400/20 to-transparent blur-2xl"
+                />
+                <div className="relative z-10 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-semibold uppercase tracking-widest text-emerald-200/80 block">
+                      {etapaModal === 1 ? 'Total a Cobrar' : 'Total a Pagar'}
+                    </span>
+                    <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white tabular-nums leading-tight block mt-0.5">
+                      {formatarMoeda(totalCobrarFinal)}
+                    </span>
+                  </div>
 
-                  {/* LISTA EXPANSÍVEL COM EFEITO SUAVE DE DESLIZAR (ABRIR / SUBIR SUMINDO) */}
+                  {etapaModal === 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setConsumoAberto((prev) => !prev)}
+                      className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-emerald-50 text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+                    >
+                      <LucideIcons.ShoppingBag size={13} />
+                      <span>
+                        {quantidadeTotalItens} {quantidadeTotalItens === 1 ? 'item' : 'itens'}
+                      </span>
+                      <LucideIcons.ChevronDown
+                        size={14}
+                        className={`transition-transform duration-300 ${
+                          consumoAberto ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  ) : (
+                    <div className="w-10 h-10 rounded-2xl bg-white/10 border border-white/15 text-emerald-200 flex items-center justify-center shrink-0">
+                      <LucideIcons.Wallet size={18} strokeWidth={1.8} />
+                    </div>
+                  )}
+                </div>
+
+                {(taxaDigitada > 0 || descontoCalculado > 0) && (
+                  <div className="relative z-10 mt-3 pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                    <span className="px-2 py-0.5 rounded-md bg-white/10 text-emerald-100 tabular-nums">
+                      Consumo: {formatarMoeda(valorTotalMenu)}
+                    </span>
+                    {taxaDigitada > 0 && (
+                      <span className="px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/25 text-sky-100 tabular-nums">
+                        Guarda-Sol: +{formatarMoeda(taxaDigitada)}
+                      </span>
+                    )}
+                    {descontoCalculado > 0 && (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/25 text-emerald-100 tabular-nums">
+                        Desconto: -{formatarMoeda(descontoCalculado)}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* ETAPA 1: CONFERÊNCIA DE ITENS + TAXA + DESCONTO + DIVISÃO */}
+              {etapaModal === 1 && (
+                <>
+                  {/* GAVETA EXPANSÍVEL DOS ITENS DA COMANDA */}
                   <div
                     className={`grid transition-all duration-300 ease-in-out ${
                       consumoAberto ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
                     }`}
                   >
                     <div className="overflow-hidden">
-                      <div className="px-3 pb-3 pt-1 border-t border-slate-200/60 space-y-1.5 max-h-44 overflow-y-auto">
-                        {itensPedidos.length === 0 ? (
-                          <p className="text-[11px] text-slate-400 text-center py-2">
-                            Nenhum item lançado nesta mesa.
+                      <div className="bg-white rounded-2xl border border-slate-200/80 p-2.5 shadow-2xs space-y-1.5 max-h-44 overflow-y-auto">
+                        {itensDaSubcomandaAtiva.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 text-center py-3">
+                            Nenhum item lançado nesta comanda.
                           </p>
                         ) : (
-                          itensPedidos.map((item) => {
+                          itensDaSubcomandaAtiva.map((item) => {
                             const prodCat = cardapioAtivo.find((p) => p.id === item.produto.id);
                             const tamanhoModal = (
                               item.produto.subcategoria ||
@@ -1066,20 +1825,20 @@ export function Comanda() {
                             return (
                               <div
                                 key={item.id}
-                                className="bg-white rounded-xl px-2.5 py-2 border border-slate-100 flex items-center justify-between gap-2 text-xs shadow-2xs"
+                                className="bg-slate-50 rounded-xl px-2.5 py-2 border border-slate-100 flex items-center justify-between gap-2 text-xs"
                               >
                                 <div className="flex items-center gap-2 min-w-0">
-                                  <span className="w-5 h-5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[10px] flex items-center justify-center shrink-0 tabular-nums">
+                                  <span className="w-5 h-5 rounded-md bg-white border border-slate-200/80 text-slate-700 font-semibold text-[10px] flex items-center justify-center shrink-0 tabular-nums">
                                     {item.quantidade}x
                                   </span>
                                   <span className="font-medium text-slate-700 truncate text-[11px] uppercase">
                                     {item.produto.nome}
                                   </span>
-                                  <span className="px-1.5 py-0.5 rounded-full bg-slate-50 border border-slate-200/80 text-[9px] font-medium uppercase tracking-wider text-slate-400 shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded-full bg-white border border-slate-200/80 text-[9px] font-medium uppercase tracking-wider text-slate-400 shrink-0">
                                     {tamanhoModal || 'UNID.'}
                                   </span>
                                 </div>
-                                <span className="font-semibold text-slate-700 tabular-nums text-[11px] shrink-0">
+                                <span className="font-semibold text-slate-800 tabular-nums text-[11px] shrink-0">
                                   {formatarMoeda(item.produto.preco * item.quantidade)}
                                 </span>
                               </div>
@@ -1089,179 +1848,176 @@ export function Comanda() {
                       </div>
                     </div>
                   </div>
-                </div>
 
-                {/* LINHA COMPACTA: VALOR GUARDA-SOL */}
-                <div className="bg-slate-50/70 border border-slate-100/90 rounded-2xl p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600 shadow-2xs shrink-0">
-                      <LucideIcons.Umbrella size={15} strokeWidth={1.8} />
-                    </div>
-                    <span className="text-xs font-medium text-slate-700 truncate">Valor Guarda-Sol</span>
-                  </div>
-
-                  <div className="relative flex items-center w-28 shrink-0">
-                    <span className="absolute left-2.5 text-[11px] font-semibold text-slate-400 pointer-events-none select-none">
-                      R$
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={inputTaxa}
-                      onChange={(e) => setInputTaxa(e.target.value.replace(/[^0-9.,]/g, ''))}
-                      placeholder="0,00"
-                      className="w-full bg-white pl-7 pr-2.5 h-9 rounded-xl border border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-100 text-xs font-semibold text-slate-700 text-right transition-all tabular-nums outline-none shadow-2xs"
-                    />
-                  </div>
-                </div>
-
-                {/* LINHA COMPACTA: DESCONTO NA COMANDA */}
-                <div className="bg-slate-50/70 border border-slate-100/90 rounded-2xl p-3 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shadow-2xs shrink-0">
-                      <LucideIcons.Tag size={15} strokeWidth={1.8} />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-xs font-medium text-slate-700 block leading-tight">Desconto</span>
-                      {descontoCalculado > 0 && (
-                        <span className="text-[10px] font-semibold text-emerald-600 tabular-nums">
-                          -{formatarMoeda(descontoCalculado)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <div className="bg-slate-200/70 p-0.5 rounded-lg flex items-center">
-                      <button
-                        type="button"
-                        onClick={() => setTipoDesconto('fixo')}
-                        className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-all ${
-                          tipoDesconto === 'fixo'
-                            ? 'bg-white text-slate-800 shadow-2xs'
-                            : 'text-slate-500 hover:text-slate-700'
-                        }`}
-                      >
-                        R$
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTipoDesconto('porcentagem')}
-                        className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-all ${
-                          tipoDesconto === 'porcentagem'
-                            ? 'bg-white text-slate-800 shadow-2xs'
-                            : 'text-slate-500 hover:text-slate-700'
-                        }`}
-                      >
-                        %
-                      </button>
+                  {/* VALOR GUARDA-SOL */}
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-sky-50 border border-sky-200/80 flex items-center justify-center text-sky-600 shrink-0">
+                        <LucideIcons.Umbrella size={15} strokeWidth={1.9} />
+                      </div>
+                      <span className="text-xs font-semibold text-slate-700 truncate">
+                        Valor Guarda-Sol
+                      </span>
                     </div>
 
-                    <div className="relative flex items-center w-24">
+                    <div className="relative flex items-center w-28 shrink-0">
                       <span className="absolute left-2.5 text-[11px] font-semibold text-slate-400 pointer-events-none select-none">
-                        {tipoDesconto === 'fixo' ? 'R$' : '%'}
+                        R$
                       </span>
                       <input
                         type="text"
                         inputMode="decimal"
-                        value={inputDesconto}
-                        onChange={(e) => setInputDesconto(e.target.value.replace(/[^0-9.,]/g, ''))}
-                        placeholder={tipoDesconto === 'fixo' ? '0,00' : '0'}
-                        className="w-full bg-white pl-7 pr-2.5 h-9 rounded-xl border border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-100 text-xs font-semibold text-slate-700 text-right transition-all tabular-nums outline-none shadow-2xs"
+                        value={inputTaxa}
+                        onChange={(e) => setInputTaxa(e.target.value.replace(/[^0-9.,]/g, ''))}
+                        placeholder="0,00"
+                        className="w-full bg-slate-50 focus:bg-white pl-7 pr-2.5 h-9 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-xs font-semibold text-slate-800 text-right transition-all tabular-nums outline-none"
                       />
                     </div>
                   </div>
-                </div>
 
-                {/* RESUMO TOTAL DA CONTA */}
-                <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs space-y-1.5">
-                  <div className="flex justify-between items-center text-xs text-slate-500">
-                    <span>Consumo</span>
-                    <span className="tabular-nums font-medium">{formatarMoeda(valorTotalMenu)}</span>
-                  </div>
-                  {taxaDigitada > 0 && (
-                    <div className="flex justify-between items-center text-xs text-slate-500">
-                      <span>Valor Guarda-Sol</span>
-                      <span className="tabular-nums font-medium text-sky-700">+{formatarMoeda(taxaDigitada)}</span>
-                    </div>
-                  )}
-                  {descontoCalculado > 0 && (
-                    <div className="flex justify-between items-center text-xs text-emerald-600">
-                      <span>Desconto concedido</span>
-                      <span className="tabular-nums font-medium">-{formatarMoeda(descontoCalculado)}</span>
-                    </div>
-                  )}
-                  <div className="border-t border-slate-100 pt-2 flex items-baseline justify-between">
-                    <div>
-                      <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Total a Cobrar</p>
-                    </div>
-                    <span className="text-2xl font-bold text-slate-800 tabular-nums">
-                      {formatarMoeda(totalCobrarFinal)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* BOTÕES DE AÇÃO */}
-                <div className="flex gap-2.5 pt-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setEtapaModal(0)}
-                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium h-11 rounded-xl text-xs active:scale-95 transition-all"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={avancaParaPagamento}
-                    className="flex-[1.4] bg-slate-900 hover:bg-black text-white font-semibold h-11 rounded-xl shadow-md text-xs active:scale-95 transition-all flex items-center justify-center gap-2"
-                  >
-                    <span>Ir para Pagamento</span>
-                    <LucideIcons.ArrowRight size={14} strokeWidth={2} />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ETAPA 2: BAIXA DE PAGAMENTO */}
-            {etapaModal === 2 && (
-              <div className="flex flex-col space-y-3 overflow-y-auto pr-0.5">
-                {/* CARD DO TOTAL A PAGAR */}
-                <div className="bg-slate-50/80 border border-slate-100/90 rounded-2xl p-3 space-y-1">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total a Pagar</span>
-                    <span className="text-xl font-bold text-slate-800 tabular-nums">{formatarMoeda(totalCobrarFinal)}</span>
-                  </div>
-                  {(taxaDigitada > 0 || descontoCalculado > 0) && (
-                    <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
-                      {taxaDigitada > 0 && (
-                        <span className="text-[10px] text-sky-700 bg-sky-50 border border-sky-100 px-2 py-0.5 rounded-md font-medium">
-                          Valor Guarda-Sol: +{formatarMoeda(taxaDigitada)}
+                  {/* DESCONTO */}
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-emerald-600 shrink-0">
+                        <LucideIcons.Tag size={15} strokeWidth={1.9} />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-xs font-semibold text-slate-700 block leading-tight">
+                          Desconto
                         </span>
-                      )}
-                      {descontoCalculado > 0 && (
-                        <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-md font-medium">
-                          Desconto: -{formatarMoeda(descontoCalculado)}
-                        </span>
-                      )}
+                        {descontoCalculado > 0 && (
+                          <span className="text-[10px] font-semibold text-emerald-600 tabular-nums">
+                            -{formatarMoeda(descontoCalculado)}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
 
-                {/* FORMULÁRIO DE LANÇAMENTO DE PAGAMENTO */}
-                <div className="space-y-2.5">
-                  <div className="bg-slate-50/70 border border-slate-100/90 rounded-2xl p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <span className="text-xs font-medium text-slate-700 block leading-tight">Valor do Lançamento</span>
-                      {faltaPagar > 0 ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200/70">
                         <button
                           type="button"
-                          onClick={() => setValorDigitado(faltaPagar.toFixed(2))}
-                          className="text-[10px] font-medium text-teal-600 hover:text-teal-700 hover:underline"
+                          onClick={() => setTipoDesconto('fixo')}
+                          className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-all cursor-pointer ${
+                            tipoDesconto === 'fixo'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
                         >
-                          Usar restante ({formatarMoeda(faltaPagar)})
+                          R$
                         </button>
-                      ) : (
-                        <span className="text-[10px] text-slate-400">Escolha a forma abaixo</span>
+                        <button
+                          type="button"
+                          onClick={() => setTipoDesconto('porcentagem')}
+                          className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-all cursor-pointer ${
+                            tipoDesconto === 'porcentagem'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          %
+                        </button>
+                      </div>
+
+                      <div className="relative flex items-center w-24">
+                        <span className="absolute left-2.5 text-[11px] font-semibold text-slate-400 pointer-events-none select-none">
+                          {tipoDesconto === 'fixo' ? 'R$' : '%'}
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={inputDesconto}
+                          onChange={(e) => setInputDesconto(e.target.value.replace(/[^0-9.,]/g, ''))}
+                          placeholder={tipoDesconto === 'fixo' ? '0,00' : '0'}
+                          className="w-full bg-slate-50 focus:bg-white pl-7 pr-2.5 h-9 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-xs font-semibold text-slate-800 text-right transition-all tabular-nums outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* DIVISÃO POR PESSOA */}
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                        <LucideIcons.Users size={15} className="text-emerald-600 shrink-0" />
+                        <span>Dividir conta</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {[1, 2, 3, 4, 5].map((qtd) => (
+                          <button
+                            key={qtd}
+                            type="button"
+                            onClick={() => setDivisaoPessoas(qtd)}
+                            className={`w-7 h-7 rounded-lg text-[11px] font-semibold tabular-nums transition-all cursor-pointer ${
+                              divisaoPessoas === qtd
+                                ? 'bg-slate-900 text-white shadow-2xs'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {qtd}x
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setDivisaoPessoas((atual) => (atual >= 12 ? 1 : atual + 1))}
+                          title="Aumentar número de pessoas"
+                          className={`px-2 h-7 rounded-lg text-[11px] font-semibold tabular-nums transition-all cursor-pointer ${
+                            divisaoPessoas > 5
+                              ? 'bg-slate-900 text-white shadow-2xs'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {divisaoPessoas > 5 ? `${divisaoPessoas}x` : '+'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {divisaoPessoas > 1 && totalCobrarFinal > 0 && (
+                      <div className="bg-emerald-50/80 border border-emerald-200/70 rounded-xl px-3 py-1.5 flex items-center justify-between text-xs">
+                        <span className="text-emerald-800 font-medium">
+                          Por pessoa ({divisaoPessoas}x)
+                        </span>
+                        <span className="font-bold text-emerald-800 tabular-nums">
+                          {formatarMoeda(totalCobrarFinal / divisaoPessoas)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {/* ETAPA 2: BAIXA DE PAGAMENTO */}
+              {etapaModal === 2 && (
+                <>
+                  {/* VALOR DO LANÇAMENTO */}
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="text-xs font-semibold text-slate-800 block leading-tight">
+                        Valor do Lançamento
+                      </span>
+                      {faltaPagar > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <button
+                            type="button"
+                            onClick={() => setValorDigitado(faltaPagar.toFixed(2))}
+                            className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md cursor-pointer transition-colors"
+                          >
+                            Restante ({formatarMoeda(faltaPagar)})
+                          </button>
+                          {divisaoPessoas > 1 && totalCobrarFinal > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setValorDigitado(
+                                  Math.min(faltaPagar, totalCobrarFinal / divisaoPessoas).toFixed(2)
+                                )
+                              }
+                              className="text-[10px] font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md hover:bg-slate-200 cursor-pointer transition-colors"
+                            >
+                              1 cota ({formatarMoeda(totalCobrarFinal / divisaoPessoas)})
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -1275,90 +2031,76 @@ export function Comanda() {
                         value={valorDigitado}
                         onChange={(e) => setValorDigitado(e.target.value.replace(/[^0-9.,]/g, ''))}
                         placeholder={faltaPagar > 0 ? faltaPagar.toFixed(2) : '0,00'}
-                        className="w-full bg-white pl-7 pr-2.5 h-9 rounded-xl border border-slate-200 focus:border-teal-500 focus:ring-2 focus:ring-teal-100 text-xs font-semibold text-slate-700 text-right transition-all tabular-nums outline-none shadow-2xs"
+                        className="w-full bg-slate-50 focus:bg-white pl-7 pr-2.5 h-9 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-xs font-semibold text-slate-800 text-right transition-all tabular-nums outline-none"
                       />
                     </div>
                   </div>
 
-                  {/* MÉTODOS DE PAGAMENTO */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleAdicionarPagamento('PIX')}
-                      className="bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl p-2.5 flex items-center gap-2.5 transition-all active:scale-[0.98] shadow-2xs text-left group"
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600 shrink-0 group-hover:scale-105 transition-transform">
-                        <LucideIcons.QrCode size={16} strokeWidth={2} />
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-slate-700 leading-none mb-0.5">PIX</p>
-                        <p className="text-[10px] text-slate-400 leading-none">Instantâneo</p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleAdicionarPagamento('Crédito')}
-                      className="bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl p-2.5 flex items-center gap-2.5 transition-all active:scale-[0.98] shadow-2xs text-left group"
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0 group-hover:scale-105 transition-transform">
-                        <LucideIcons.CreditCard size={16} strokeWidth={2} />
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-slate-700 leading-none mb-0.5">Crédito</p>
-                        <p className="text-[10px] text-slate-400 leading-none">Cartão</p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleAdicionarPagamento('Débito')}
-                      className="bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl p-2.5 flex items-center gap-2.5 transition-all active:scale-[0.98] shadow-2xs text-left group"
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0 group-hover:scale-105 transition-transform">
-                        <LucideIcons.CreditCard size={16} strokeWidth={2} />
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-slate-700 leading-none mb-0.5">Débito</p>
-                        <p className="text-[10px] text-slate-400 leading-none">Cartão</p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleAdicionarPagamento('Dinheiro')}
-                      className="bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl p-2.5 flex items-center gap-2.5 transition-all active:scale-[0.98] shadow-2xs text-left group"
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0 group-hover:scale-105 transition-transform">
-                        <LucideIcons.Banknote size={16} strokeWidth={2} />
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-slate-700 leading-none mb-0.5">Dinheiro</p>
-                        <p className="text-[10px] text-slate-400 leading-none">Espécie</p>
-                      </div>
-                    </button>
+                  {/* MÉTODOS DE PAGAMENTO 5D (LIMPOS, SEM SUBTÍTULOS REDUNDANTES) */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          metodo: 'PIX' as MetodoPagamento,
+                          Icone: LucideIcons.QrCode,
+                          cor: 'bg-teal-50 border-teal-200/80 text-teal-600'
+                        },
+                        {
+                          metodo: 'Crédito' as MetodoPagamento,
+                          Icone: LucideIcons.CreditCard,
+                          cor: 'bg-indigo-50 border-indigo-200/80 text-indigo-600'
+                        },
+                        {
+                          metodo: 'Débito' as MetodoPagamento,
+                          Icone: LucideIcons.CreditCard,
+                          cor: 'bg-sky-50 border-sky-200/80 text-sky-600'
+                        },
+                        {
+                          metodo: 'Dinheiro' as MetodoPagamento,
+                          Icone: LucideIcons.Banknote,
+                          cor: 'bg-emerald-50 border-emerald-200/80 text-emerald-600'
+                        }
+                      ] as const
+                    ).map(({ metodo, Icone, cor }) => (
+                      <button
+                        key={metodo}
+                        type="button"
+                        onClick={() => handleAdicionarPagamento(metodo)}
+                        className="h-13 px-3 rounded-2xl bg-linear-to-b from-white to-slate-50 hover:from-emerald-50/40 hover:to-white border border-slate-200/90 hover:border-emerald-400 ring-1 ring-white/80 shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center gap-3 text-left cursor-pointer group"
+                      >
+                        <div
+                          className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${cor}`}
+                        >
+                          <Icone size={16} strokeWidth={2} />
+                        </div>
+                        <span className="text-xs font-bold text-slate-800">{metodo}</span>
+                      </button>
+                    ))}
                   </div>
-                </div>
 
-                {/* LISTA DE PAGAMENTOS JÁ REGISTRADOS */}
-                {pagamentosLancados.length > 0 && (
-                  <div className="space-y-1.5 bg-slate-50/60 p-2.5 rounded-2xl border border-slate-100 max-h-32 overflow-y-auto">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
-                      Pagamentos Lançados ({pagamentosLancados.length})
-                    </span>
-                    <div className="space-y-1.5">
+                  {/* LISTA DE PAGAMENTOS LANÇADOS */}
+                  {pagamentosLancados.length > 0 && (
+                    <div className="bg-white rounded-2xl border border-slate-200/80 p-2.5 shadow-2xs space-y-1.5 max-h-32 overflow-y-auto">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1 block">
+                        Pagamentos ({pagamentosLancados.length})
+                      </span>
                       {pagamentosLancados.map((pag, idx) => (
-                        <div key={idx} className="bg-white rounded-xl p-2 px-3 border border-slate-200/80 flex items-center justify-between shadow-2xs">
-                          <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
-                            <span className="text-teal-600"><LucideIcons.CheckCircle2 size={15} strokeWidth={2} /></span>
+                        <div
+                          key={idx}
+                          className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex items-center justify-between"
+                        >
+                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                            <LucideIcons.CheckCircle2 size={15} strokeWidth={2} className="text-emerald-600" />
                             <span>{pag.metodo}</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-slate-800 tabular-nums">{formatarMoeda(pag.valor)}</span>
+                            <span className="text-xs font-bold text-slate-900 tabular-nums">
+                              {formatarMoeda(pag.valor)}
+                            </span>
                             <button
                               type="button"
                               onClick={() => handleRemoverPagamento(idx)}
-                              className="w-6 h-6 rounded-md hover:bg-rose-50 text-slate-400 hover:text-rose-500 flex items-center justify-center transition-colors active:scale-90"
+                              className="w-6 h-6 rounded-md hover:bg-rose-50 text-slate-400 hover:text-rose-500 flex items-center justify-center transition-colors active:scale-90 cursor-pointer"
                               title="Remover pagamento"
                             >
                               <LucideIcons.Trash2 size={13} strokeWidth={2} />
@@ -1367,48 +2109,70 @@ export function Comanda() {
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* STATUS DO LANÇAMENTO */}
-                {faltaPagar > 0 ? (
-                  <div className="bg-amber-50/70 border border-amber-200/70 rounded-xl p-2.5 px-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-amber-700 text-xs font-medium">
-                      <LucideIcons.Clock size={15} strokeWidth={2} />
-                      <span>Falta Receber</span>
+                  {/* STATUS DO LANÇAMENTO */}
+                  {faltaPagar > 0 ? (
+                    <div className="bg-amber-50 border border-amber-200/80 rounded-2xl px-3.5 py-2.5 flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-amber-800 text-xs font-semibold">
+                        <LucideIcons.Clock size={15} strokeWidth={2} />
+                        <span>Falta Receber</span>
+                      </div>
+                      <span className="text-amber-900 font-bold text-sm tabular-nums">
+                        {formatarMoeda(faltaPagar)}
+                      </span>
                     </div>
-                    <span className="text-amber-800 font-bold text-sm tabular-nums">
-                      {formatarMoeda(faltaPagar)}
-                    </span>
-                  </div>
-                ) : troco > 0 ? (
-                  <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-2.5 px-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-rose-700 text-xs font-medium">
-                      <LucideIcons.AlertCircle size={15} strokeWidth={2} />
-                      <span>Valor Acima do Total</span>
+                  ) : troco > 0 ? (
+                    <div className="bg-rose-50 border border-rose-200 rounded-2xl px-3.5 py-2.5 flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-rose-700 text-xs font-semibold">
+                        <LucideIcons.AlertCircle size={15} strokeWidth={2} />
+                        <span>Valor Acima do Total</span>
+                      </div>
+                      <span className="text-rose-700 font-bold text-sm tabular-nums">
+                        +{formatarMoeda(troco)}
+                      </span>
                     </div>
-                    <span className="text-rose-700 font-bold text-sm tabular-nums">
-                      +{formatarMoeda(troco)}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="bg-emerald-50 border border-emerald-200/80 rounded-xl p-2.5 px-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-emerald-700 text-xs font-semibold">
-                      <LucideIcons.CheckCircle2 size={16} strokeWidth={2.2} />
-                      <span>Valor Exato Lançado</span>
+                  ) : (
+                    <div className="bg-emerald-50 border border-emerald-200/80 rounded-2xl px-3.5 py-2.5 flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-emerald-700 text-xs font-semibold">
+                        <LucideIcons.CheckCircle2 size={16} strokeWidth={2.2} />
+                        <span>Valor Lançado</span>
+                      </div>
+                      <span className="text-emerald-800 font-bold text-sm tabular-nums">
+                        {formatarMoeda(totalJaPago)}
+                      </span>
                     </div>
-                    <span className="text-emerald-800 font-bold text-sm tabular-nums">
-                      {formatarMoeda(totalJaPago)}
-                    </span>
-                  </div>
-                )}
+                  )}
+                </>
+              )}
+            </div>
 
-                {/* BOTÕES DE AÇÃO */}
-                <div className="flex gap-2.5 pt-1 shrink-0">
+            {/* RODAPÉ FIXO DO MODAL EM SUPERFÍCIE BRANCA */}
+            <div className="bg-white border-t border-slate-200/80 px-4 sm:px-5 py-3.5 flex gap-2.5 shrink-0">
+              {etapaModal === 1 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setEtapaModal(0)}
+                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold h-11 rounded-2xl text-xs active:scale-95 transition-all cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={avancaParaPagamento}
+                    className="flex-[1.5] bg-linear-to-b from-emerald-700 to-emerald-900 hover:from-emerald-600 hover:to-emerald-800 text-white font-semibold h-11 rounded-2xl shadow-md shadow-emerald-900/20 text-xs hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>Ir para Pagamento</span>
+                    <LucideIcons.ArrowRight size={14} strokeWidth={2.2} />
+                  </button>
+                </>
+              ) : (
+                <>
                   <button
                     type="button"
                     onClick={() => setEtapaModal(1)}
-                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium h-11 rounded-xl text-xs active:scale-95 transition-all flex items-center justify-center gap-1.5"
+                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold h-11 rounded-2xl text-xs active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <LucideIcons.ArrowLeft size={14} strokeWidth={2} />
                     <span>Ajustes</span>
@@ -1416,14 +2180,14 @@ export function Comanda() {
                   <button
                     type="button"
                     onClick={concluirMesaFinal}
-                    className="flex-[1.4] bg-slate-900 hover:bg-black text-white font-semibold h-11 rounded-xl shadow-md transition-all text-xs flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
+                    className="flex-[1.5] bg-linear-to-b from-slate-800 to-slate-950 hover:from-slate-700 hover:to-slate-900 text-white font-semibold h-11 rounded-2xl shadow-md shadow-slate-900/20 text-xs hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <LucideIcons.CheckCircle2 size={15} strokeWidth={2} />
-                    <span>Encerrar Mesa</span>
+                    <span>{subcomandas.length > 1 ? 'Encerrar Comanda' : 'Encerrar Conta'}</span>
                   </button>
-                </div>
-              </div>
-            )}
+                </>
+              )}
+            </div>
 
             {/* POPUP DE ALERTA DE DIVERGÊNCIA DE VALOR (MENOR OU MAIOR QUE O TOTAL A PAGAR) */}
             {alertaValor && (
@@ -1469,13 +2233,692 @@ export function Comanda() {
                   <button
                     type="button"
                     onClick={() => setAlertaValor(null)}
-                    className="w-full h-10 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-semibold transition-all active:scale-95"
+                    className="w-full h-10 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-semibold transition-all active:scale-95 cursor-pointer"
                   >
                     Entendi, ajustar valor
                   </button>
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: TROCAR GUARDA-SOL / TRANSFERIR MESA */}
+      {modalTransferirAberto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
+          <div
+            className="absolute inset-0"
+            onClick={() => !transferindoMesa && setModalTransferirAberto(false)}
+          />
+          <div className="bg-white rounded-3xl p-5 sm:p-6 w-full max-w-sm shadow-2xl border border-slate-100 relative z-50 flex flex-col max-h-[82vh] animate-in zoom-in-95 duration-200 font-sans">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
+                  <LucideIcons.ArrowLeftRight size={17} strokeWidth={2} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-800">
+                    {infoLocal.isAvulsa ? 'Vincular a um Guarda-Sol' : 'Trocar Guarda-Sol'}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Mover {infoLocal.rotulo} para um guarda-sol livre
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={transferindoMesa}
+                onClick={() => setModalTransferirAberto(false)}
+                className="w-8 h-8 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <LucideIcons.X size={15} />
+              </button>
+            </div>
+
+            {mesasLivres.length === 0 ? (
+              <div className="py-8 text-center space-y-2">
+                <p className="text-xs font-medium text-slate-500">
+                  Não há guarda-sóis livres no momento.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-2 overflow-y-auto py-1 pr-0.5">
+                {mesasLivres.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={transferindoMesa}
+                    onClick={() => handleTransferirParaMesa(m.numero)}
+                    className="aspect-square rounded-2xl bg-slate-50 hover:bg-emerald-800 hover:text-white border border-slate-200/90 hover:border-emerald-800 text-slate-700 flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <span className="text-base font-bold tabular-nums leading-none">
+                      {String(m.numero).padStart(2, '0')}
+                    </span>
+                    <span className="text-[9px] uppercase tracking-wider opacity-70">
+                      Livre
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={transferindoMesa}
+              onClick={() => setModalTransferirAberto(false)}
+              className="mt-4 w-full h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium transition-all cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: LISTA E GERENCIAMENTO DE COMANDAS DA MESA (CENTRALIZADO E RESPONSIVO) */}
+      {modalListaComandasAberto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
+          <div
+            className="absolute inset-0"
+            onClick={() => setModalListaComandasAberto(false)}
+          />
+          <div className="relative z-10 w-full max-w-md max-h-[86dvh] rounded-3xl bg-white border border-slate-200/90 ring-1 ring-white/80 shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 font-sans">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent"
+            />
+
+            {/* Cabeçalho Limpo Sem Truncamento */}
+            <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 bg-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-linear-to-b from-emerald-50 to-emerald-100/80 border border-emerald-200/80 text-emerald-700 shadow-2xs flex items-center justify-center shrink-0">
+                  <LucideIcons.ReceiptText size={18} strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight leading-tight">
+                    Comandas da Mesa
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {infoLocal.rotulo} • {subcomandas.length}{' '}
+                    {subcomandas.length === 1 ? 'comanda aberta' : 'comandas abertas'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setModalListaComandasAberto(false)}
+                aria-label="Fechar"
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <LucideIcons.X size={16} />
+              </button>
+            </div>
+
+            {/* Sub-barra: Total Geral da Mesa + Botão Nova Comanda */}
+            <div className="px-4 sm:px-5 py-2.5 bg-slate-50/90 border-b border-slate-100 space-y-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                {subcomandas.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVisaoGeralMesa(true);
+                      setModalListaComandasAberto(false);
+                    }}
+                    className={`h-9 px-3 rounded-2xl border text-left inline-flex items-center gap-2 transition-all cursor-pointer min-w-0 ${
+                      modoVisaoGeralAtivo
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 ring-1 ring-emerald-200'
+                        : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
+                      Total
+                    </span>
+                    <span className="text-xs font-bold tabular-nums text-emerald-800 truncate">
+                      {formatarMoeda(valorTotalGeralMesa)}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="px-3 py-1.5 rounded-2xl bg-white border border-slate-200/80 inline-flex items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Total
+                    </span>
+                    <span className="text-xs font-bold tabular-nums text-slate-900">
+                      {formatarMoeda(valorTotalGeralMesa)}
+                    </span>
+                  </div>
+                )}
+
+                {!infoLocal.isAvulsa && (
+                  <button
+                    type="button"
+                    onClick={abrirModalNovaSubcomanda}
+                    className="h-9 px-3.5 rounded-full bg-linear-to-b from-slate-800 to-slate-950 hover:from-slate-700 hover:to-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <LucideIcons.Plus size={14} strokeWidth={2.5} className="text-emerald-400" />
+                    <span>Nova Comanda</span>
+                  </button>
+                )}
+              </div>
+
+              {subcomandas.length > 3 && (
+                <div className="relative">
+                  <LucideIcons.Search
+                    size={14}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    value={buscaListaComandas}
+                    onChange={(e) => setBuscaListaComandas(e.target.value)}
+                    placeholder="Filtrar por nº da comanda ou nome..."
+                    className="w-full h-9 pl-8 pr-8 rounded-xl bg-white border border-slate-200 focus:border-emerald-500 text-xs text-slate-800 placeholder:text-slate-400 outline-none transition-colors"
+                  />
+                  {buscaListaComandas && (
+                    <button
+                      type="button"
+                      onClick={() => setBuscaListaComandas('')}
+                      aria-label="Limpar filtro"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <LucideIcons.X size={13} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Lista de Comandas Individuais da Mesa */}
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-2.5 bg-slate-50/70">
+              {subcomandasFiltradasLista.length === 0 ? (
+                <p className="text-center py-8 text-xs text-slate-400 font-medium">
+                  Nenhuma comanda encontrada para &ldquo;{buscaListaComandas}&rdquo;.
+                </p>
+              ) : (
+                subcomandasFiltradasLista.map((sub) => {
+                  const itensSub = itensPedidos.filter(
+                    (i) => (i.comandaId || COMANDA_ID_PADRAO) === sub.id
+                  );
+                  const qtdItensSub = itensSub.reduce((acc, i) => acc + i.quantidade, 0);
+                  const totalSub = itensSub.reduce(
+                    (acc, i) => acc + i.produto.preco * i.quantidade,
+                    0
+                  );
+                  const temProntoSub = itensSub.some((i) => i.statusCozinha === 'pronto');
+                  const isAtiva = !modoVisaoGeralAtivo && sub.id === subcomandaAtiva.id;
+                  const isExpandida = comandaListaExpandidaId === sub.id;
+
+                  return (
+                    <div
+                      key={sub.id}
+                      className={`rounded-2xl border transition-all duration-200 overflow-hidden bg-white ${
+                        isExpandida
+                          ? 'border-emerald-300 shadow-md ring-1 ring-emerald-100'
+                          : 'border-slate-200/90 shadow-2xs hover:border-slate-300'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setComandaAtivaId(sub.id);
+                          setVisaoGeralMesa(false);
+                          setComandaListaExpandidaId((atual) => (atual === sub.id ? null : sub.id));
+                        }}
+                        className="w-full p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50/70 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <span
+                            className={`px-2.5 py-1 rounded-xl text-xs font-bold tabular-nums shrink-0 ${
+                              sub.numeroComanda
+                                ? 'bg-slate-900 text-white'
+                                : 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                            }`}
+                          >
+                            {sub.numeroComanda ? `#${sub.numeroComanda}` : 'Mesa'}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-xs font-bold text-slate-900 uppercase truncate">
+                                {sub.nomeCliente || 'Sem nome'}
+                              </p>
+                              {isAtiva && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase tracking-wider">
+                                  Ativa
+                                </span>
+                              )}
+                              {temProntoSub && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[9px] font-bold uppercase tracking-wider animate-pulse">
+                                  Pronto
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              {qtdItensSub}{' '}
+                              {qtdItensSub === 1 ? 'item lançado' : 'itens lançados'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-sm font-bold text-slate-900 tabular-nums">
+                            {formatarMoeda(totalSub)}
+                          </span>
+                          <LucideIcons.ChevronDown
+                            size={16}
+                            className={`text-slate-400 transition-transform duration-200 ${
+                              isExpandida ? 'rotate-180 text-emerald-700' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {/* Conteúdo Expandido da Comanda: Itens + Cupom + Fechamento Individual */}
+                      <div
+                        className={`grid transition-all duration-300 ease-out ${
+                          isExpandida ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                        }`}
+                      >
+                        <div className="overflow-hidden">
+                          <div className="px-3.5 pb-3.5 pt-2.5 border-t border-slate-100 space-y-3 bg-slate-50/50">
+                            {/* Itens desta comanda */}
+                            {itensSub.length === 0 ? (
+                              <p className="text-[11px] text-slate-400 text-center py-2.5 bg-white rounded-xl border border-dashed border-slate-200">
+                                Nenhum item lançado nesta comanda.
+                              </p>
+                            ) : (
+                              <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                                {itensSub.map((item) => (
+                                  <div
+                                    key={item.id}
+                                    className="bg-white rounded-xl px-2.5 py-2 border border-slate-200/70 flex items-center justify-between gap-2 text-xs"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-700 font-bold text-[10px] flex items-center justify-center shrink-0 tabular-nums">
+                                        {item.quantidade}x
+                                      </span>
+                                      <div className="min-w-0">
+                                        <p className="font-semibold text-slate-800 text-[11px] uppercase truncate">
+                                          {item.produto.nome}
+                                        </p>
+                                        {item.observacao && (
+                                          <p className="text-[9px] text-sky-600 uppercase truncate">
+                                            OBS: {item.observacao}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      {item.statusCozinha === 'pronto' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => marcarComoEntregue(item.produto.id, sub.id)}
+                                          className="px-2 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[9px] font-bold uppercase cursor-pointer"
+                                        >
+                                          Entregar
+                                        </button>
+                                      )}
+                                      <span className="font-bold text-slate-800 tabular-nums text-[11px]">
+                                        {formatarMoeda(item.produto.preco * item.quantidade)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Ações individuais alinhadas sem quebra de texto */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setComandaAtivaId(sub.id);
+                                  setVisaoGeralMesa(false);
+                                  setModalListaComandasAberto(false);
+                                }}
+                                className="h-9 px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-95 cursor-pointer"
+                              >
+                                <LucideIcons.ShoppingBag size={13} className="shrink-0" />
+                                <span>{isAtiva ? 'Lançar' : 'Selecionar'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setCupomVisualSubcomanda(sub)}
+                                className="h-9 px-2.5 rounded-xl bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-95 cursor-pointer"
+                              >
+                                <LucideIcons.Printer size={13} className="shrink-0" />
+                                <span>Cupom</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModalListaComandasAberto(false);
+                                  abrirModalFechamento(sub.id);
+                                }}
+                                className="h-9 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-95 cursor-pointer"
+                              >
+                                <LucideIcons.Receipt size={13} className="shrink-0" />
+                                <span>Fechar</span>
+                              </button>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => abrirModalEditarSubcomanda(sub)}
+                                  title="Editar comanda"
+                                  className="h-9 flex-1 px-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+                                >
+                                  <LucideIcons.Pencil size={12} className="shrink-0" />
+                                  <span>Editar</span>
+                                </button>
+
+                                {subcomandas.length > 1 && itensSub.length === 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRemoverSubcomandaVazia(sub.id)}
+                                    title="Remover comanda vazia"
+                                    aria-label="Remover comanda vazia"
+                                    className="w-9 h-9 rounded-xl bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-rose-500 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                  >
+                                    <LucideIcons.Trash2 size={13} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CUPOM NÃO FISCAL INDIVIDUAL DA COMANDA */}
+      {cupomVisualSubcomanda && dadosCupomVisual && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans select-none">
+          <div
+            className="absolute inset-0"
+            onClick={() => setCupomVisualSubcomanda(null)}
+          />
+          <div className="bg-white rounded-3xl w-full max-w-sm max-h-[88dvh] shadow-2xl border border-slate-200/80 relative z-10 animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
+            <div className="flex justify-between items-center px-5 py-3.5 border-b border-slate-100 shrink-0 bg-white">
+              <div className="flex items-center gap-2">
+                <LucideIcons.ReceiptText size={17} className="text-emerald-700" strokeWidth={1.8} />
+                <span className="text-sm font-medium text-slate-900">
+                  Cupom da Comanda
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCupomVisualSubcomanda(null)}
+                className="w-8 h-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 rounded-full text-slate-500 transition-colors cursor-pointer"
+              >
+                <LucideIcons.X size={15} />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1 bg-slate-100/70">
+              <div className="bg-stone-50 border border-slate-200/90 rounded-2xl p-4 shadow-xs font-mono text-xs text-slate-800 space-y-3">
+                <div className="text-center space-y-0.5 pb-2.5 border-b border-dashed border-slate-300">
+                  <p className="text-sm font-bold tracking-wide text-slate-900 uppercase font-sans">
+                    {contexto.dadosEmpresa?.nome_exibicao ||
+                      contexto.dadosEmpresa?.nome_fantasia ||
+                      NOME_PADRAO_SISTEMA}
+                  </p>
+                  {contexto.dadosEmpresa?.documento && (
+                    <p className="text-[11px] text-slate-500">
+                      CNPJ/CPF: {contexto.dadosEmpresa.documento}
+                    </p>
+                  )}
+                  {contexto.dadosEmpresa?.telefone && (
+                    <p className="text-[11px] text-slate-500">
+                      Tel: {contexto.dadosEmpresa.telefone}
+                    </p>
+                  )}
+                  <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-500 pt-1 font-sans">
+                    Conferência de Conta
+                  </p>
+                </div>
+
+                <div className="space-y-1 text-[11px] pb-2.5 border-b border-dashed border-slate-300">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">MESA / GUARDA-SOL:</span>
+                    <span className="font-bold text-slate-900">{infoLocal.rotulo}</span>
+                  </div>
+                  {cupomVisualSubcomanda.numeroComanda && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">COMANDA:</span>
+                      <span className="font-bold text-slate-900 tabular-nums">
+                        #{cupomVisualSubcomanda.numeroComanda}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">CLIENTE:</span>
+                    <span className="font-medium text-slate-800 truncate max-w-44">
+                      {(cupomVisualSubcomanda.nomeCliente || 'Consumidor').toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">ATENDENTE:</span>
+                    <span className="text-slate-800 truncate max-w-44">
+                      {(contexto.garcomLogado?.nome || 'Equipe').toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">DATA / HORA:</span>
+                    <span className="text-slate-800">{new Date().toLocaleString('pt-BR')}</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2 pb-2.5 border-b border-dashed border-slate-300">
+                  <div className="flex justify-between text-[10px] font-bold text-slate-500 border-b border-dotted border-slate-200 pb-1">
+                    <span>ITEM / QTD x UNIT.</span>
+                    <span>SUBTOTAL</span>
+                  </div>
+                  {dadosCupomVisual.itensCupom.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 text-center py-2">
+                      Nenhum item lançado nesta comanda.
+                    </p>
+                  ) : (
+                    dadosCupomVisual.itensCupom.map((item, idx) => (
+                      <div key={item.id} className="flex justify-between items-end text-[11px]">
+                        <div className="min-w-0 pr-2">
+                          <p className="font-semibold text-slate-900 truncate">
+                            {String(idx + 1).padStart(2, '0')}. {item.produto.nome.toUpperCase()}
+                          </p>
+                          <p className="text-[10px] text-slate-500 tabular-nums">
+                            {item.quantidade} UN x {formatarMoeda(item.produto.preco)}
+                          </p>
+                        </div>
+                        <span className="font-semibold text-slate-900 tabular-nums shrink-0">
+                          {formatarMoeda(item.produto.preco * item.quantidade)}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="space-y-1 text-[11px]">
+                  <div className="flex justify-between text-slate-500">
+                    <span>Qtd. Total de Itens:</span>
+                    <span>{dadosCupomVisual.qtdCupom} un.</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-sm text-slate-900 pt-1 border-t border-slate-200 font-sans">
+                    <span>TOTAL DA COMANDA</span>
+                    <span className="tabular-nums">{formatarMoeda(dadosCupomVisual.totalCupom)}</span>
+                  </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-dashed border-slate-300 text-center space-y-0.5 text-[10px] text-slate-400 font-sans">
+                  <p className="text-slate-600 font-medium">
+                    Obrigado pela preferência! Volte sempre.
+                  </p>
+                  <p>Sem valor fiscal • T-System Beach POS</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 bg-white border-t border-slate-100 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  void imprimirCupomSubcomanda(cupomVisualSubcomanda, dadosCupomVisual.itensCupom, {
+                    total: dadosCupomVisual.totalCupom,
+                    isPreConta: true
+                  })
+                }
+                className="w-full h-11 rounded-2xl bg-linear-to-b from-emerald-700 to-emerald-900 hover:from-emerald-600 hover:to-emerald-800 text-white text-xs font-medium flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
+              >
+                <LucideIcons.Printer size={16} strokeWidth={1.9} />
+                <span>Imprimir Cupom da Comanda</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: NOVA / EDITAR SUB-COMANDA DENTRO DA MESA */}
+      {modalSubcomanda.aberto && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-200 select-none">
+          <div
+            className="absolute inset-0"
+            onClick={() => !salvandoSubcomanda && setModalSubcomanda({ aberto: false })}
+          />
+          <div className="bg-white rounded-3xl p-5 sm:p-6 w-full max-w-sm shadow-2xl border border-slate-200 relative z-50 space-y-4 animate-in zoom-in-95 duration-200 font-sans">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
+                  <LucideIcons.ReceiptText size={18} strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 block">
+                    {infoLocal.rotulo}
+                  </span>
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                    {modalSubcomanda.editandoId
+                      ? 'Editar Comanda / Cliente'
+                      : 'Abrir Nova Comanda na Mesa'}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={salvandoSubcomanda}
+                onClick={() => setModalSubcomanda({ aberto: false })}
+                aria-label="Fechar"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <LucideIcons.X size={15} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {(() => {
+                const subEditando = modalSubcomanda.editandoId
+                  ? subcomandas.find((s) => s.id === modalSubcomanda.editandoId)
+                  : undefined;
+                const numeroOpcional = Boolean(
+                  modalSubcomanda.editandoId &&
+                    subcomandas.length === 1 &&
+                    !subEditando?.numeroComanda
+                );
+                return (
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1.5">
+                      Nº da Comanda{' '}
+                      {numeroOpcional ? (
+                        <span className="text-slate-400 font-medium normal-case">(Opcional)</span>
+                      ) : (
+                        <span className="text-rose-500">*</span>
+                      )}
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">
+                        #
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={subCartaoInput}
+                        onChange={(e) => {
+                          setSubCartaoInput(e.target.value.replace(/\D/g, '').slice(0, 5));
+                          setErroSubcomanda(null);
+                        }}
+                        placeholder="Ex: 108"
+                        autoFocus={!numeroOpcional}
+                        className="w-full h-11 pl-8 pr-4 rounded-2xl bg-slate-50 focus:bg-white border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-sm font-bold text-slate-900 tabular-nums outline-none transition-all"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1.5">
+                  Nome do Cliente <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={subNomeInput}
+                  onChange={(e) => {
+                    setSubNomeInput(e.target.value);
+                    setErroSubcomanda(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleConfirmarSubcomanda();
+                    }
+                  }}
+                  placeholder="Ex: Maria Souza"
+                  className="w-full h-11 px-4 rounded-2xl bg-slate-50 focus:bg-white border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-900 uppercase outline-none transition-all"
+                />
+              </div>
+
+              {erroSubcomanda && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-start gap-2">
+                  <LucideIcons.AlertCircle size={14} className="shrink-0 mt-0.5" />
+                  <span>{erroSubcomanda}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={salvandoSubcomanda}
+                onClick={() => setModalSubcomanda({ aberto: false })}
+                className="flex-1 h-11 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={salvandoSubcomanda}
+                onClick={() => void handleConfirmarSubcomanda()}
+                className="flex-[1.5] h-11 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-60 cursor-pointer"
+              >
+                {salvandoSubcomanda ? (
+                  <>
+                    <LucideIcons.Loader2 size={14} className="animate-spin" />
+                    <span>Salvando...</span>
+                  </>
+                ) : (
+                  <>
+                    <LucideIcons.Check size={14} strokeWidth={2.5} />
+                    <span>{modalSubcomanda.editandoId ? 'Salvar' : 'Abrir Comanda'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

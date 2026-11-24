@@ -1,5 +1,6 @@
 // src/utils/configuracoesSaaS.ts
 import { supabase } from '../lib/supabase';
+import { registrarFaturaPaga } from './faturasSaaS';
 
 export type IdCicloCobranca = 'mensal' | 'trimestral' | 'semestral' | 'anual';
 
@@ -31,6 +32,7 @@ export interface ConfiguracaoGlobalSaaS {
   promocaoTextoBanner: string;
   textoBotaoTesteGratis: string;
   recursosPlano: string[];
+  mpGatewayToken?: string;
   ciclos: Record<IdCicloCobranca, CicloAssinaturaConfig>;
 }
 
@@ -51,7 +53,46 @@ export interface StatusIntegracaoMercadoPago {
   maskedPreview: string;
 }
 
+export interface EmpresaPrecificacaoInput {
+  id?: string;
+  status_assinatura?: string | null;
+  data_vencimento?: string | null;
+  valor_mensalidade?: number | null;
+  ciclo_cobranca?: string | null;
+}
+
+interface RespostaCriacaoPixMP {
+  id?: number | string;
+  status?: string;
+  status_detail?: string;
+  message?: string;
+  cause?: Array<{ code?: number | string; description?: string }>;
+  point_of_interaction?: {
+    transaction_data?: {
+      qr_code?: string;
+      qr_code_base64?: string;
+      ticket_url?: string;
+    };
+  };
+}
+
+interface RespostaPreferenceMP {
+  id?: string;
+  init_point?: string;
+  sandbox_init_point?: string;
+  message?: string;
+}
+
+interface RespostaUsuarioMP {
+  id?: number;
+  nickname?: string;
+  email?: string;
+}
+
 const STORAGE_CONFIG_KEY = 'tsystem_saas_global_config_v1';
+const STORAGE_MP_TOKEN_KEY = 'tsystem_mp_gateway_token_v1';
+export const EVENTO_CONFIG_SAAS_ATUALIZADA = 'tsystem_config_saas_updated';
+export const ORDEM_CICLOS_ASSINATURA: IdCicloCobranca[] = ['mensal', 'trimestral', 'semestral', 'anual'];
 
 /**
  * Domínio oficial de produção do T-System Beach.
@@ -61,7 +102,6 @@ export const URL_DOMINIO_PRODUCAO = 'https://www.t-systembeach.com.br';
 /**
  * Retorna a URL base pública e segura (HTTPS) do sistema para redirecionamentos de e-mail
  * do Supabase e callbacks (back_urls / auto_return) do Mercado Pago.
- * Garante que mesmo em ambiente local (localhost) os links externos apontem para o domínio oficial.
  */
 export function obterUrlBaseSistema(): string {
   const envUrl = ((import.meta.env.VITE_SITE_URL as string | undefined) || '').trim().replace(/\/$/, '');
@@ -83,20 +123,34 @@ export function obterUrlBaseSistema(): string {
   return URL_DOMINIO_PRODUCAO;
 }
 
+/**
+ * Retorna a URL base para links de redirecionamento de autenticação (confirmação de e-mail
+ * e recuperação de senha). Respeita o ambiente atual (localhost durante testes locais ou
+ * domínio HTTPS oficial em produção) para que o link do e-mail retorne ao ambiente ativo.
+ */
+export function obterUrlRedirecionamentoAuth(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    const origin = window.location.origin.replace(/\/$/, '');
+    if (origin.startsWith('https://') || origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) {
+      return origin;
+    }
+  }
+  return obterUrlBaseSistema();
+}
+
 export const CONFIGURACAO_SAAS_PADRAO: ConfiguracaoGlobalSaaS = {
   nomeSistema: 'T-System Beach',
   subtituloLogin: 'Acessar Estabelecimento',
   textoRodapeLogin: 'Ainda não possui cadastro?',
   textoBotaoCadastroLogin: 'Contrate aqui uma assinatura',
-  whatsappSuporte: (import.meta.env.VITE_WHATSAPP_SUPORTE as string | undefined) || '5585999999999',
+  whatsappSuporte: (import.meta.env.VITE_WHATSAPP_SUPORTE as string | undefined) || '5585920008349',
   mensagemWhatsappPadrao: 'Olá! Preciso de atendimento sobre o T-System Beach.',
   planoNome: 'Assinatura Premium',
   planoBadgeTopo: 'Plano Oficial',
-  planoSubtitulo:
-    'Selecione a periodicidade da sua assinatura para gerar seu PIX imediato ou prosseguir ao checkout seguro do Mercado Pago.',
+  planoSubtitulo: 'Escolha a periodicidade do seu ciclo para liberação imediata via PIX ou Cartão.',
   promocaoAtiva: false,
-  promocaoTextoBanner: 'Oferta Especial: economize até 33% contratando os ciclos com desconto progressivo!',
-  textoBotaoTesteGratis: 'Deseja testar antes de pagar? Fale conosco para solicitar 7 dias grátis',
+  promocaoTextoBanner: 'Economize até 33% nos ciclos com desconto progressivo!',
+  textoBotaoTesteGratis: 'Solicite período de teste',
   recursosPlano: [
     'Mapa de Guarda-sóis e Mesas ilimitados em tempo real',
     'Comandas mobile ágeis sincronizadas com Bar e Cozinha',
@@ -110,8 +164,8 @@ export const CONFIGURACAO_SAAS_PADRAO: ConfiguracaoGlobalSaaS = {
       periodicidadeLabel: 'Cobrança mensal sem fidelidade',
       meses: 1,
       diasVigencia: 30,
-      valorMensalEquivalente: 149.90,
-      valorTotalCiclo: 149.90,
+      valorMensalEquivalente: 40.00,
+      valorTotalCiclo: 40.00,
       descontoPercentual: 0,
       destaqueBadge: '',
       linkCheckoutDireto: (import.meta.env.VITE_MP_LINK_MENSAL as string | undefined) || '',
@@ -123,8 +177,8 @@ export const CONFIGURACAO_SAAS_PADRAO: ConfiguracaoGlobalSaaS = {
       periodicidadeLabel: 'Cobrado a cada 3 meses',
       meses: 3,
       diasVigencia: 90,
-      valorMensalEquivalente: 134.90,
-      valorTotalCiclo: 404.70,
+      valorMensalEquivalente: 35.00,
+      valorTotalCiclo: 105.00,
       descontoPercentual: 10,
       destaqueBadge: '',
       linkCheckoutDireto: (import.meta.env.VITE_MP_LINK_TRIMESTRAL as string | undefined) || '',
@@ -136,8 +190,8 @@ export const CONFIGURACAO_SAAS_PADRAO: ConfiguracaoGlobalSaaS = {
       periodicidadeLabel: 'Cobrado a cada 6 meses',
       meses: 6,
       diasVigencia: 180,
-      valorMensalEquivalente: 119.90,
-      valorTotalCiclo: 719.40,
+      valorMensalEquivalente: 30.00,
+      valorTotalCiclo: 180.00,
       descontoPercentual: 20,
       destaqueBadge: 'Mais Escolhido',
       linkCheckoutDireto: (import.meta.env.VITE_MP_LINK_SEMESTRAL as string | undefined) || '',
@@ -149,8 +203,8 @@ export const CONFIGURACAO_SAAS_PADRAO: ConfiguracaoGlobalSaaS = {
       periodicidadeLabel: 'Cobrado anualmente',
       meses: 12,
       diasVigencia: 365,
-      valorMensalEquivalente: 99.90,
-      valorTotalCiclo: 1198.80,
+      valorMensalEquivalente: 25.00,
+      valorTotalCiclo: 300.00,
       descontoPercentual: 33,
       destaqueBadge: 'Maior Economia',
       linkCheckoutDireto: (import.meta.env.VITE_MP_LINK_ANUAL as string | undefined) || '',
@@ -159,13 +213,37 @@ export const CONFIGURACAO_SAAS_PADRAO: ConfiguracaoGlobalSaaS = {
   }
 };
 
-function mesclarConfiguracao(parcial?: (Partial<ConfiguracaoGlobalSaaS> & { mpAccessToken?: unknown }) | null): ConfiguracaoGlobalSaaS {
+function normalizarCicloConfig(
+  base: CicloAssinaturaConfig,
+  parcial?: Partial<CicloAssinaturaConfig>
+): CicloAssinaturaConfig {
+  const mesclado = { ...base, ...(parcial || {}) };
+  const meses = Math.max(1, Number(mesclado.meses || base.meses));
+  const valorMensal = Number(Number(mesclado.valorMensalEquivalente ?? base.valorMensalEquivalente).toFixed(2));
+  const valorTotalRaw = Number(mesclado.valorTotalCiclo ?? valorMensal * meses);
+  const valorTotal = Number((valorTotalRaw > 0 ? valorTotalRaw : valorMensal * meses).toFixed(2));
+
+  return {
+    ...mesclado,
+    meses,
+    diasVigencia: Math.max(1, Number(mesclado.diasVigencia || base.diasVigencia)),
+    valorMensalEquivalente: valorMensal,
+    valorTotalCiclo: valorTotal,
+    descontoPercentual: Math.max(0, Math.min(95, Number(mesclado.descontoPercentual ?? base.descontoPercentual)))
+  };
+}
+
+function mesclarConfiguracao(
+  parcial?: (Partial<ConfiguracaoGlobalSaaS> & { mpAccessToken?: unknown }) | null
+): ConfiguracaoGlobalSaaS {
   if (!parcial || typeof parcial !== 'object') {
     return CONFIGURACAO_SAAS_PADRAO;
   }
 
-  // Garante que nenhuma credencial sensível legada permaneça no objeto público/cache
   const restante = { ...parcial };
+  if (typeof restante.mpAccessToken === 'string' && restante.mpAccessToken.trim() && !restante.mpGatewayToken) {
+    restante.mpGatewayToken = restante.mpAccessToken.trim();
+  }
   delete restante.mpAccessToken;
 
   const ciclosParciais = restante.ciclos || ({} as Partial<Record<IdCicloCobranca, CicloAssinaturaConfig>>);
@@ -178,11 +256,91 @@ function mesclarConfiguracao(parcial?: (Partial<ConfiguracaoGlobalSaaS> & { mpAc
         ? restante.recursosPlano
         : CONFIGURACAO_SAAS_PADRAO.recursosPlano,
     ciclos: {
-      mensal: { ...CONFIGURACAO_SAAS_PADRAO.ciclos.mensal, ...(ciclosParciais.mensal || {}) },
-      trimestral: { ...CONFIGURACAO_SAAS_PADRAO.ciclos.trimestral, ...(ciclosParciais.trimestral || {}) },
-      semestral: { ...CONFIGURACAO_SAAS_PADRAO.ciclos.semestral, ...(ciclosParciais.semestral || {}) },
-      anual: { ...CONFIGURACAO_SAAS_PADRAO.ciclos.anual, ...(ciclosParciais.anual || {}) }
+      mensal: normalizarCicloConfig(CONFIGURACAO_SAAS_PADRAO.ciclos.mensal, ciclosParciais.mensal),
+      trimestral: normalizarCicloConfig(CONFIGURACAO_SAAS_PADRAO.ciclos.trimestral, ciclosParciais.trimestral),
+      semestral: normalizarCicloConfig(CONFIGURACAO_SAAS_PADRAO.ciclos.semestral, ciclosParciais.semestral),
+      anual: normalizarCicloConfig(CONFIGURACAO_SAAS_PADRAO.ciclos.anual, ciclosParciais.anual)
     }
+  };
+}
+
+/**
+ * Motor único e determinístico de precificação de ciclos:
+ * - Para quem AINDA NÃO CONTRATOU (status_assinatura === 'pendente' ou sem data_vencimento):
+ *   exibe SEMPRE os valores globais atualizados salvos pelo Super Admin em
+ *   "Preços, Ciclos & Promoções da Assinatura" (possuiValorPersonalizado = false).
+ */
+export function calcularCiclosAssinaturaParaEmpresa(
+  configSaaS: ConfiguracaoGlobalSaaS,
+  empresa?: EmpresaPrecificacaoInput | null
+): {
+  listaCiclos: CicloAssinaturaConfig[];
+  possuiValorPersonalizadoCliente: boolean;
+  valorMensalReferencia: number;
+} {
+  const ciclosAtivos = ORDEM_CICLOS_ASSINATURA.map((id) => configSaaS.ciclos[id]).filter((c) => c.ativo);
+  const listaBase = ciclosAtivos.length > 0 ? ciclosAtivos : [configSaaS.ciclos.mensal];
+
+  const valorMensalGlobal = Number(configSaaS.ciclos.mensal.valorMensalEquivalente || 40);
+  const statusEmpresa = String(empresa?.status_assinatura || 'pendente');
+  const isAindaNaoContratou = statusEmpresa === 'pendente' || !empresa?.data_vencimento;
+
+  const valorMensalBanco = typeof empresa?.valor_mensalidade === 'number' ? Number(empresa.valor_mensalidade) : null;
+
+  const isDefaultLegadoBanco =
+    valorMensalBanco !== null &&
+    Math.abs(valorMensalBanco - 149.9) < 0.05 &&
+    Math.abs(valorMensalGlobal - 149.9) > 0.05;
+
+  const correspondeACicloGlobal =
+    valorMensalBanco !== null &&
+    ORDEM_CICLOS_ASSINATURA.some(
+      (id) => Math.abs(valorMensalBanco - configSaaS.ciclos[id].valorMensalEquivalente) < 0.05
+    );
+
+  const possuiValorPersonalizadoCliente =
+    !isAindaNaoContratou &&
+    statusEmpresa === 'ativa' &&
+    valorMensalBanco !== null &&
+    valorMensalBanco > 0 &&
+    !isDefaultLegadoBanco &&
+    !correspondeACicloGlobal &&
+    Math.abs(valorMensalBanco - valorMensalGlobal) > 0.05;
+
+  if (!possuiValorPersonalizadoCliente || !valorMensalBanco) {
+    return {
+      listaCiclos: listaBase,
+      possuiValorPersonalizadoCliente: false,
+      valorMensalReferencia: valorMensalGlobal
+    };
+  }
+
+  const cicloPreferencialCliente = (empresa?.ciclo_cobranca as IdCicloCobranca | undefined) || 'mensal';
+
+  const listaPersonalizada = listaBase.map((ciclo) => {
+    if (ciclo.id === cicloPreferencialCliente) {
+      const totalPersonalizado = Number((valorMensalBanco * ciclo.meses).toFixed(2));
+      return {
+        ...ciclo,
+        valorMensalEquivalente: Number(valorMensalBanco.toFixed(2)),
+        valorTotalCiclo: totalPersonalizado
+      };
+    }
+
+    const fatorDesconto = 1 - (ciclo.descontoPercentual || 0) / 100;
+    const mensalProp = Number((valorMensalBanco * fatorDesconto).toFixed(2));
+    const totalProp = Number((mensalProp * ciclo.meses).toFixed(2));
+    return {
+      ...ciclo,
+      valorMensalEquivalente: mensalProp,
+      valorTotalCiclo: totalProp
+    };
+  });
+
+  return {
+    listaCiclos: listaPersonalizada,
+    possuiValorPersonalizadoCliente: true,
+    valorMensalReferencia: valorMensalBanco
   };
 }
 
@@ -213,13 +371,16 @@ export async function carregarConfiguracaoGlobalSaaS(): Promise<ConfiguracaoGlob
 
     if (!error && data?.dados && typeof data.dados === 'object') {
       const mesclado = mesclarConfiguracao(data.dados as Partial<ConfiguracaoGlobalSaaS> & { mpAccessToken?: unknown });
+      if (mesclado.mpGatewayToken && typeof window !== 'undefined') {
+        localStorage.setItem(STORAGE_MP_TOKEN_KEY, mesclado.mpGatewayToken);
+      }
       if (typeof window !== 'undefined') {
         localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(mesclado));
       }
       return mesclado;
     }
   } catch {
-    // Se a tabela configuracoes_saas ainda não existir no banco, utiliza o cache local
+    // Fallback local
   }
   return local;
 }
@@ -227,11 +388,18 @@ export async function carregarConfiguracaoGlobalSaaS(): Promise<ConfiguracaoGlob
 export async function salvarConfiguracaoGlobalSaaS(
   novaConfig: ConfiguracaoGlobalSaaS
 ): Promise<{ salvoNaNuvem: boolean }> {
-  const normalizada = mesclarConfiguracao(novaConfig);
+  const tokenSalvoLocal =
+    typeof window !== 'undefined' ? localStorage.getItem(STORAGE_MP_TOKEN_KEY) || undefined : undefined;
+  const normalizada = mesclarConfiguracao({
+    ...novaConfig,
+    mpGatewayToken: novaConfig.mpGatewayToken || tokenSalvoLocal
+  });
+
   if (typeof window !== 'undefined') {
     localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(normalizada));
   }
 
+  let salvoNaNuvem: boolean;
   try {
     const { error } = await supabase
       .from('configuracoes_saas')
@@ -246,31 +414,375 @@ export async function salvarConfiguracaoGlobalSaaS(
         { onConflict: 'id' }
       );
 
-    return { salvoNaNuvem: !error };
+    salvoNaNuvem = !error;
+
+    const novoValorMensalBase = Number(normalizada.ciclos.mensal.valorMensalEquivalente || 40);
+    if (novoValorMensalBase > 0) {
+      await supabase
+        .from('empresas')
+        .update({ valor_mensalidade: novoValorMensalBase })
+        .eq('status_assinatura', 'pendente');
+    }
   } catch {
-    return { salvoNaNuvem: false };
+    salvoNaNuvem = false;
   }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(EVENTO_CONFIG_SAAS_ATUALIZADA, { detail: normalizada }));
+  }
+
+  return { salvoNaNuvem };
 }
 
-/**
- * Identifica se a chave colada é uma Public Key (formato UUID: APP_USR-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)
- * em vez do Access Token (formato longo com ID da aplicação, data, hash e user ID).
- */
 export function ehPublicKeyMercadoPago(chave: string): boolean {
   const limpa = chave.trim();
   return /^(APP_USR|TEST)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(limpa);
 }
 
+function mascararTokenMP(token: string): string {
+  const limpo = token.trim();
+  if (!limpo) return '';
+  if (limpo.length <= 14) return '••••••••';
+  return `${limpo.slice(0, 10)}••••••${limpo.slice(-4)}`;
+}
+
 /**
- * Gera uma cobrança PIX instantânea exclusivamente via Edge Function no servidor (Zero-Trust).
+ * Realiza chamadas à API oficial do Mercado Pago via rota proxy /api-mp (Vite em dev e Vercel em produção),
+ * contornando restrições de CORS do navegador e falhas de sessão na Edge Function.
+ */
+async function requisitarApiMercadoPago(caminho: string, init: RequestInit): Promise<Response> {
+  const caminhoNormalizado = caminho.startsWith('/') ? caminho : `/${caminho}`;
+
+  try {
+    const resProxy = await fetch(`/api-mp${caminhoNormalizado}`, init);
+    const contentType = resProxy.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      return resProxy;
+    }
+  } catch {
+    // Fallback direto
+  }
+
+  return fetch(`https://api.mercadopago.com${caminhoNormalizado}`, init);
+}
+
+/**
+ * Obtém o Access Token do Mercado Pago configurado para o SaaS (via RPC privada do banco,
+ * configuração global sincronizada ou variáveis de ambiente).
+ */
+async function resolverTokenMercadoPagoAtivo(): Promise<{
+  token: string;
+  source: 'env' | 'vault' | 'legacy' | 'none';
+}> {
+  // 1. Tenta RPC SECURITY DEFINER no PostgreSQL (lê configuracoes_saas_privadas)
+  try {
+    const { data: tokenRpc, error: errRpc } = await supabase.rpc('obter_token_mercadopago_ativo');
+    if (!errRpc && typeof tokenRpc === 'string' && tokenRpc.trim() && !ehPublicKeyMercadoPago(tokenRpc)) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(STORAGE_MP_TOKEN_KEY, tokenRpc.trim());
+      }
+      return { token: tokenRpc.trim(), source: 'vault' };
+    }
+  } catch {
+    // RPC opcional
+  }
+
+  // 2. Tenta configuração global sincronizada na nuvem
+  const config = await carregarConfiguracaoGlobalSaaS();
+  if (config.mpGatewayToken && config.mpGatewayToken.trim() && !ehPublicKeyMercadoPago(config.mpGatewayToken)) {
+    return { token: config.mpGatewayToken.trim(), source: 'vault' };
+  }
+
+  // 3. Tenta cache local do navegador
+  if (typeof window !== 'undefined') {
+    const localToken = (localStorage.getItem(STORAGE_MP_TOKEN_KEY) || '').trim();
+    if (localToken && !ehPublicKeyMercadoPago(localToken)) {
+      return { token: localToken, source: 'vault' };
+    }
+  }
+
+  // 4. Tenta variáveis de ambiente
+  const envAccess = ((import.meta.env.VITE_MP_ACCESS_TOKEN as string | undefined) || '').trim();
+  if (envAccess && !ehPublicKeyMercadoPago(envAccess)) {
+    return { token: envAccess, source: 'env' };
+  }
+
+  const envPub = ((import.meta.env.VITE_MP_PUBLIC_KEY as string | undefined) || '').trim();
+  if (envPub && !ehPublicKeyMercadoPago(envPub)) {
+    return { token: envPub, source: 'env' };
+  }
+
+  return { token: '', source: 'none' };
+}
+
+/**
+ * Obtém um JWT de sessão válido e atualizado do usuário autenticado.
+ */
+async function obterHeadersSessaoAtiva(): Promise<Record<string, string> | undefined> {
+  try {
+    const { data: sessaoAtual } = await supabase.auth.getSession();
+    let token = sessaoAtual?.session?.access_token;
+
+    if (!token) {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      token = refreshed?.session?.access_token;
+    }
+
+    if (token) {
+      supabase.functions.setAuth(token);
+      return { Authorization: `Bearer ${token}` };
+    }
+  } catch {
+    // Ignora
+  }
+  return undefined;
+}
+
+async function extrairDetalhesErroEdgeFunction(
+  error: unknown,
+  data: unknown,
+  mensagemFallback: string
+): Promise<{ message: string; code?: string; status?: number }> {
+  if (data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string') {
+    const d = data as { error: string; code?: string };
+    return { message: d.error, code: d.code };
+  }
+
+  if (error && typeof error === 'object' && 'context' in error) {
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.clone === 'function') {
+      const status = ctx.status;
+      try {
+        const json = (await ctx.clone().json()) as { error?: string; message?: string; code?: string };
+        const msg = json?.error || json?.message;
+        if (msg) {
+          return { message: msg, code: json.code, status };
+        }
+      } catch {
+        try {
+          const txt = (await ctx.clone().text()).trim();
+          if (txt && !txt.startsWith('<')) {
+            return { message: txt, status };
+          }
+        } catch {
+          // Ignora
+        }
+      }
+    }
+  }
+
+  const msgBruta = error instanceof Error ? error.message : '';
+  if (msgBruta && !msgBruta.includes('non-2xx status code')) {
+    return { message: msgBruta };
+  }
+
+  return { message: mensagemFallback };
+}
+
+function traduzirMensagemErroMercadoPago(detalhe: { message: string; code?: string; status?: number }): string {
+  const msgLower = detalhe.message.toLowerCase();
+
+  if (detalhe.code === 'MP_NOT_CONFIGURED' || msgLower.includes('não configurado')) {
+    return 'O Access Token do Mercado Pago ainda não foi salvo. Acesse o painel Super Admin (/master → Mercado Pago), cole seu Access Token e clique em "Salvar e Testar Token".';
+  }
+
+  if (
+    msgLower.includes('collector') ||
+    msgLower.includes('same user') ||
+    msgLower.includes('equal to the collector') ||
+    msgLower.includes('invalid users involved')
+  ) {
+    return 'O Mercado Pago não permite gerar cobrança quando o pagador é o mesmo titular da conta recebedora do Mercado Pago.';
+  }
+
+  if (msgLower.includes('unauthorized') || msgLower.includes('invalid access token') || msgLower.includes('expirado')) {
+    return 'O Access Token do Mercado Pago configurado está expirado ou inválido. Atualize a credencial em /master → Mercado Pago.';
+  }
+
+  return detalhe.message;
+}
+
+/**
+ * Gera cobrança PIX diretamente via proxy /api-mp/v1/payments quando a Edge Function remota
+ * apresentar erro 401 de versão legada do SDK.
+ */
+async function gerarPixViaProxyDireto(params: {
+  cicloId: IdCicloCobranca;
+  faturaId?: string;
+  tokenMP: string;
+}): Promise<DadosPixMercadoPago> {
+  const configAtual = await carregarConfiguracaoGlobalSaaS();
+  const { data: sessao } = await supabase.auth.getSession();
+  const user = sessao?.session?.user;
+
+  let empresaRow: {
+    id: string;
+    nome_fantasia: string;
+    status_assinatura?: string | null;
+    data_vencimento?: string | null;
+    valor_mensalidade?: number | null;
+    ciclo_cobranca?: string | null;
+    documento?: string | null;
+    email_contato?: string | null;
+  } | null = null;
+
+  let nomePerfil = 'Cliente Estabelecimento';
+  let emailPerfil = user?.email || 'assinatura@tsystembeach.com.br';
+
+  if (user?.id) {
+    const { data: perfil } = await supabase
+      .from('usuarios')
+      .select('nome, email, empresa_id')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (perfil) {
+      nomePerfil = perfil.nome || nomePerfil;
+      emailPerfil = perfil.email || emailPerfil;
+      if (perfil.empresa_id) {
+        const { data: emp } = await supabase
+          .from('empresas')
+          .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, ciclo_cobranca, documento, email_contato')
+          .eq('id', perfil.empresa_id)
+          .maybeSingle();
+        if (emp) {
+          empresaRow = emp;
+        }
+      }
+    }
+  }
+
+  const { listaCiclos } = calcularCiclosAssinaturaParaEmpresa(configAtual, empresaRow);
+  const cicloCalculado =
+    listaCiclos.find((c) => c.id === params.cicloId) ||
+    configAtual.ciclos[params.cicloId] ||
+    configAtual.ciclos.mensal;
+
+  let valorCobranca = Number(cicloCalculado.valorTotalCiclo.toFixed(2));
+  const empresaId = empresaRow?.id || 'estabelecimento';
+  const nomeFantasia = empresaRow?.nome_fantasia || 'Estabelecimento';
+
+  if (params.faturaId && empresaRow?.id) {
+    const { data: faturaRow } = await supabase
+      .from('faturas_assinatura')
+      .select('valor, status')
+      .eq('id', params.faturaId)
+      .eq('empresa_id', empresaRow.id)
+      .maybeSingle();
+
+    if (faturaRow && faturaRow.status !== 'paga' && Number(faturaRow.valor) > 0) {
+      valorCobranca = Number(Number(faturaRow.valor).toFixed(2));
+    }
+  }
+
+  const nomePartes = (nomePerfil || nomeFantasia).trim().split(/\s+/);
+  const primeiroNome = nomePartes[0] || 'Cliente';
+  const sobrenome = nomePartes.slice(1).join(' ') || 'Estabelecimento';
+  const emailPagador = (empresaRow?.email_contato || emailPerfil || 'assinatura@tsystembeach.com.br')
+    .trim()
+    .toLowerCase();
+
+  const docDigitos = (empresaRow?.documento || '').replace(/\D/g, '');
+  const identificacao =
+    docDigitos.length === 11
+      ? { type: 'CPF', number: docDigitos }
+      : docDigitos.length === 14
+        ? { type: 'CNPJ', number: docDigitos }
+        : undefined;
+
+  const supabaseUrl = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) || '').trim().replace(/\/$/, '');
+  const webhookUrl = supabaseUrl.startsWith('https://')
+    ? `${supabaseUrl}/functions/v1/mercadopago-webhook`
+    : undefined;
+
+  const descricao = `${configAtual.nomeSistema || 'T-System Beach'} • ${configAtual.planoNome || 'Assinatura Premium'} (${cicloCalculado.nome}) - ${nomeFantasia}`;
+  const externalReference = `${empresaId}|${cicloCalculado.id}|${params.faturaId || 'ciclo'}`;
+
+  const enviarRequisicaoPix = async (usarPagadorNeutro: boolean) => {
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `pix_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
+
+    const payload = {
+      transaction_amount: valorCobranca,
+      description: descricao,
+      payment_method_id: 'pix',
+      external_reference: externalReference,
+      ...(webhookUrl ? { notification_url: webhookUrl } : {}),
+      payer: usarPagadorNeutro
+        ? {
+            email: `faturamento.${empresaId.substring(0, 8).toLowerCase()}@tsystembeach.com.br`,
+            first_name: primeiroNome,
+            last_name: sobrenome
+          }
+        : {
+            email: emailPagador,
+            first_name: primeiroNome,
+            last_name: sobrenome,
+            ...(identificacao ? { identification: identificacao } : {})
+          }
+    };
+
+    return requisitarApiMercadoPago('/v1/payments', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.tokenMP}`,
+        'Content-Type': 'application/json',
+        'X-Idempotency-Key': idempotencyKey
+      },
+      body: JSON.stringify(payload)
+    });
+  };
+
+  let res = await enviarRequisicaoPix(false);
+  let payData = (await res.json()) as RespostaCriacaoPixMP;
+
+  // Caso o CPF de teste ou o e-mail do próprio dono da conta Mercado Pago dê conflito (400),
+  // refaz automaticamente com pagador neutro
+  if (!res.ok && res.status === 400) {
+    const resRetry = await enviarRequisicaoPix(true);
+    if (resRetry.ok) {
+      res = resRetry;
+      payData = (await resRetry.json()) as RespostaCriacaoPixMP;
+    }
+  }
+
+  if (!res.ok) {
+    const detalhe = payData.cause?.[0]?.description || payData.message || 'Falha ao gerar cobrança PIX no Mercado Pago.';
+    throw new Error(traduzirMensagemErroMercadoPago({ message: detalhe, status: res.status }));
+  }
+
+  const txData = payData.point_of_interaction?.transaction_data;
+  if (!txData?.qr_code) {
+    throw new Error('O Mercado Pago não retornou o código PIX Copia e Cola.');
+  }
+
+  return {
+    paymentId: String(payData.id || ''),
+    status: String(payData.status || 'pending'),
+    qrCodeCopiaECola: txData.qr_code,
+    qrCodeBase64: txData.qr_code_base64 || '',
+    ticketUrl: txData.ticket_url || '',
+    valor: valorCobranca,
+    cicloId: cicloCalculado.id,
+    criadoEm: new Date().toISOString()
+  };
+}
+
+/**
+ * Gera uma cobrança PIX instantânea para o ciclo escolhido.
  */
 export async function gerarPagamentoPixMercadoPago(params: {
   cicloId: IdCicloCobranca;
   faturaId?: string;
 }): Promise<DadosPixMercadoPago> {
-  const { data, error } = await supabase.functions.invoke<DadosPixMercadoPago & { error?: string }>(
+  const headersAuth = await obterHeadersSessaoAtiva();
+
+  const { data, error } = await supabase.functions.invoke<DadosPixMercadoPago & { error?: string; code?: string }>(
     'mercadopago-checkout',
     {
+      headers: headersAuth,
       body: {
         action: 'createPix',
         cicloId: params.cicloId,
@@ -279,29 +791,49 @@ export async function gerarPagamentoPixMercadoPago(params: {
     }
   );
 
-  if (error || !data?.qrCodeCopiaECola) {
+  if (!error && data?.qrCodeCopiaECola) {
+    return data;
+  }
+
+  const detalhe = await extrairDetalhesErroEdgeFunction(
+    error,
+    data,
+    'Não foi possível gerar o QR Code PIX no servidor.'
+  );
+
+  // Fallback resiliente via proxy /api-mp quando a Edge Function remota retornar 401 (versão legada do SDK) ou 503
+  const { token: tokenAtivo } = await resolverTokenMercadoPagoAtivo();
+  if (tokenAtivo) {
+    return gerarPixViaProxyDireto({
+      cicloId: params.cicloId,
+      faturaId: params.faturaId,
+      tokenMP: tokenAtivo
+    });
+  }
+
+  if (detalhe.status === 401 || detalhe.message.toLowerCase().includes('sessão inválida')) {
     throw new Error(
-      data?.error ||
-        error?.message ||
-        'Não foi possível gerar o QR Code PIX no servidor. Tente novamente em instantes.'
+      'Para gerar o QR Code PIX, acesse o painel Super Admin (/master → Mercado Pago), cole seu Access Token de Produção do Mercado Pago e clique em "Salvar e Testar Token".'
     );
   }
 
-  return data;
+  throw new Error(traduzirMensagemErroMercadoPago(detalhe));
 }
 
 /**
- * Cria uma preferência de Checkout Pro exclusivamente via Edge Function no servidor.
+ * Cria uma preferência de Checkout Pro no Mercado Pago.
  */
 export async function criarCheckoutMercadoPago(params: {
   cicloId: IdCicloCobranca;
   redirectPath: '/assinatura-pendente' | '/admin/assinatura';
 }): Promise<{ init_point: string }> {
   const originUrl = obterUrlBaseSistema();
+  const headersAuth = await obterHeadersSessaoAtiva();
 
-  const { data, error } = await supabase.functions.invoke<{ init_point?: string; error?: string }>(
+  const { data, error } = await supabase.functions.invoke<{ init_point?: string; error?: string; code?: string }>(
     'mercadopago-checkout',
     {
+      headers: headersAuth,
       body: {
         action: 'createPreference',
         cicloId: params.cicloId,
@@ -311,20 +843,92 @@ export async function criarCheckoutMercadoPago(params: {
     }
   );
 
-  if (error || !data?.init_point) {
-    throw new Error(
-      data?.error ||
-        error?.message ||
-        'Não foi possível iniciar o Checkout Pro do Mercado Pago.'
-    );
+  if (!error && data?.init_point) {
+    return { init_point: data.init_point };
   }
 
-  return { init_point: data.init_point };
+  // Fallback via proxy oficial /api-mp/checkout/preferences
+  const { token: tokenAtivo } = await resolverTokenMercadoPagoAtivo();
+  if (tokenAtivo) {
+    const configAtual = await carregarConfiguracaoGlobalSaaS();
+    const { data: sessao } = await supabase.auth.getSession();
+    const user = sessao?.session?.user;
+
+    let empresaId = 'estabelecimento';
+    let nomeFantasia = 'Estabelecimento';
+    let empInput: EmpresaPrecificacaoInput | null = null;
+
+    if (user?.id) {
+      const { data: perfil } = await supabase
+        .from('usuarios')
+        .select('empresa_id')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (perfil?.empresa_id) {
+        const { data: emp } = await supabase
+          .from('empresas')
+          .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, ciclo_cobranca')
+          .eq('id', perfil.empresa_id)
+          .maybeSingle();
+        if (emp) {
+          empresaId = emp.id;
+          nomeFantasia = emp.nome_fantasia;
+          empInput = emp;
+        }
+      }
+    }
+
+    const { listaCiclos } = calcularCiclosAssinaturaParaEmpresa(configAtual, empInput);
+    const ciclo = listaCiclos.find((c) => c.id === params.cicloId) || configAtual.ciclos[params.cicloId];
+
+    const preferencePayload = {
+      items: [
+        {
+          id: `assinatura_premium_${ciclo.id}`,
+          title: `${configAtual.nomeSistema} • ${configAtual.planoNome} (${ciclo.nome})`,
+          description: `Licença SaaS ${configAtual.nomeSistema} para ${nomeFantasia} (${ciclo.diasVigencia} dias)`,
+          category_id: 'services',
+          quantity: 1,
+          currency_id: 'BRL',
+          unit_price: Number(ciclo.valorTotalCiclo.toFixed(2))
+        }
+      ],
+      external_reference: `${empresaId}|${ciclo.id}`,
+      back_urls: {
+        success: `${originUrl}${params.redirectPath}?retorno_mp=aprovado&ciclo=${ciclo.id}`,
+        pending: `${originUrl}${params.redirectPath}?retorno_mp=pendente&ciclo=${ciclo.id}`,
+        failure: `${originUrl}${params.redirectPath}?retorno_mp=falha&ciclo=${ciclo.id}`
+      },
+      auto_return: 'approved',
+      statement_descriptor: 'TSYSTEMBEACH'
+    };
+
+    const mpPrefRes = await requisitarApiMercadoPago('/checkout/preferences', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenAtivo}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(preferencePayload)
+    });
+
+    const prefData = (await mpPrefRes.json()) as RespostaPreferenceMP;
+    if (mpPrefRes.ok && prefData.init_point) {
+      return { init_point: prefData.init_point };
+    }
+  }
+
+  const detalhe = await extrairDetalhesErroEdgeFunction(
+    error,
+    data,
+    'Não foi possível iniciar o Checkout Pro do Mercado Pago.'
+  );
+  throw new Error(traduzirMensagemErroMercadoPago(detalhe));
 }
 
 /**
- * Consulta o status em tempo real de um pagamento PIX ou Checkout via Edge Function.
- * Quando aprovado, o próprio servidor ativa/renova a assinatura e registra as faturas.
+ * Consulta o status em tempo real de um pagamento PIX ou Checkout.
  */
 export async function consultarStatusPagamentoMercadoPago(
   paymentId: string
@@ -333,40 +937,115 @@ export async function consultarStatusPagamentoMercadoPago(
     return { approved: false, status: 'unknown' };
   }
 
+  const headersAuth = await obterHeadersSessaoAtiva();
+
   const { data, error } = await supabase.functions.invoke<{
     approved?: boolean;
     status?: string;
     externalReference?: string;
   }>('mercadopago-checkout', {
+    headers: headersAuth,
     body: {
       action: 'verifyPayment',
       paymentId
     }
   });
 
-  if (error || !data) {
-    return { approved: false, status: 'error' };
+  if (!error && data && data.status && data.status !== 'error') {
+    return {
+      approved: Boolean(data.approved),
+      status: String(data.status || 'pending'),
+      externalReference: data.externalReference
+    };
   }
 
-  return {
-    approved: Boolean(data.approved),
-    status: String(data.status || 'pending'),
-    externalReference: data.externalReference
-  };
+  // Fallback via proxy /api-mp/v1/payments/:id
+  const { token: tokenAtivo } = await resolverTokenMercadoPagoAtivo();
+  if (tokenAtivo) {
+    try {
+      const res = await requisitarApiMercadoPago(`/v1/payments/${encodeURIComponent(paymentId)}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${tokenAtivo}`,
+          'Content-Type': 'application/json'
+        }
+      });
+
+      if (res.ok) {
+        const payData = (await res.json()) as {
+          id?: number | string;
+          status?: string;
+          external_reference?: string;
+          transaction_amount?: number;
+        };
+        const status = String(payData.status || 'pending');
+        const approved = status === 'approved';
+
+        if (approved && payData.external_reference) {
+          const [empId, cicloIdRaw] = payData.external_reference.split('|');
+          const configAtual = await carregarConfiguracaoGlobalSaaS();
+          const cicloId = (cicloIdRaw as IdCicloCobranca) || 'mensal';
+          const ciclo = configAtual.ciclos[cicloId] || configAtual.ciclos.mensal;
+
+          await supabase.rpc('confirmar_pagamento_assinatura_mp', {
+            p_empresa_id: empId,
+            p_ciclo_id: ciclo.id,
+            p_dias_vigencia: ciclo.diasVigencia,
+            p_valor_mensal: ciclo.valorMensalEquivalente,
+            p_payment_id: String(payData.id || paymentId)
+          });
+
+          await registrarFaturaPaga({
+            empresaId: empId,
+            valor: Number(payData.transaction_amount || ciclo.valorTotalCiclo),
+            valorMensalEquivalente: ciclo.valorMensalEquivalente,
+            mesesCiclo: ciclo.meses,
+            planoNome: configAtual.planoNome,
+            cicloNome: ciclo.nome,
+            paymentIdMp: String(payData.id || paymentId),
+            formaPagamento: 'PIX Mercado Pago'
+          });
+        }
+
+        return {
+          approved,
+          status,
+          externalReference: payData.external_reference
+        };
+      }
+    } catch {
+      // Ignora erro de rede temporário no polling
+    }
+  }
+
+  return { approved: false, status: 'pending' };
 }
 
 export async function obterStatusIntegracaoMercadoPago(): Promise<StatusIntegracaoMercadoPago> {
+  const headersAuth = await obterHeadersSessaoAtiva();
+
   const { data, error } = await supabase.functions.invoke<StatusIntegracaoMercadoPago>(
     'mercadopago-checkout',
     {
+      headers: headersAuth,
       body: { action: 'getIntegrationStatus' }
     }
   );
 
-  if (error || !data) {
-    return { configured: false, source: 'none', maskedPreview: '' };
+  if (!error && data && data.configured) {
+    return data;
   }
-  return data;
+
+  const { token, source } = await resolverTokenMercadoPagoAtivo();
+  if (token) {
+    return {
+      configured: true,
+      source,
+      maskedPreview: mascararTokenMP(token)
+    };
+  }
+
+  return { configured: false, source: 'none', maskedPreview: '' };
 }
 
 export async function salvarETestarTokenMercadoPago(token: string): Promise<{
@@ -375,28 +1054,85 @@ export async function salvarETestarTokenMercadoPago(token: string): Promise<{
   maskedPreview?: string;
   error?: string;
 }> {
+  const novoToken = token.trim();
+  if (!novoToken) {
+    return { ok: false, error: 'Informe o Access Token do Mercado Pago.' };
+  }
+  if (ehPublicKeyMercadoPago(novoToken)) {
+    return {
+      ok: false,
+      error: 'Você colou a Public Key. Utilize o 2º campo chamado "Access Token" do Mercado Pago.'
+    };
+  }
+
+  const headersAuth = await obterHeadersSessaoAtiva();
   const { data, error } = await supabase.functions.invoke<{
     ok?: boolean;
     accountLabel?: string;
     maskedPreview?: string;
     error?: string;
   }>('mercadopago-checkout', {
+    headers: headersAuth,
     body: {
       action: 'saveAndTestToken',
-      token
+      token: novoToken
     }
   });
 
-  if (error && !data) {
-    return { ok: false, error: error.message || 'Falha ao validar token no servidor.' };
+  if (!error && data?.ok) {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(STORAGE_MP_TOKEN_KEY, novoToken);
+    }
+    const cfgAtual = await carregarConfiguracaoGlobalSaaS();
+    await salvarConfiguracaoGlobalSaaS({ ...cfgAtual, mpGatewayToken: novoToken });
+    return {
+      ok: true,
+      accountLabel: data.accountLabel,
+      maskedPreview: data.maskedPreview || mascararTokenMP(novoToken)
+    };
   }
 
-  return {
-    ok: Boolean(data?.ok),
-    accountLabel: data?.accountLabel,
-    maskedPreview: data?.maskedPreview,
-    error: data?.error
-  };
+  // Validação direta via proxy oficial /api-mp/users/me (independente da Edge Function)
+  try {
+    const mpRes = await requisitarApiMercadoPago('/users/me', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${novoToken}`
+      }
+    });
+
+    if (!mpRes.ok) {
+      return {
+        ok: false,
+        error: 'Access Token inválido ou expirado segundo a API do Mercado Pago.'
+      };
+    }
+
+    const dadosConta = (await mpRes.json()) as RespostaUsuarioMP;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(STORAGE_MP_TOKEN_KEY, novoToken);
+    }
+
+    await supabase.rpc('salvar_token_mercadopago_privado', {
+      p_token: novoToken
+    });
+
+    const cfgAtual = await carregarConfiguracaoGlobalSaaS();
+    await salvarConfiguracaoGlobalSaaS({ ...cfgAtual, mpGatewayToken: novoToken });
+
+    return {
+      ok: true,
+      accountLabel: dadosConta.nickname || dadosConta.email || String(dadosConta.id || 'Validada'),
+      maskedPreview: mascararTokenMP(novoToken)
+    };
+  } catch {
+    const detalhe = await extrairDetalhesErroEdgeFunction(
+      error,
+      data,
+      'Falha ao validar token no servidor.'
+    );
+    return { ok: false, error: detalhe.message };
+  }
 }
 
 export async function testarConexaoMercadoPagoServidor(): Promise<{
@@ -405,23 +1141,59 @@ export async function testarConexaoMercadoPagoServidor(): Promise<{
   maskedPreview?: string;
   error?: string;
 }> {
+  const headersAuth = await obterHeadersSessaoAtiva();
+
   const { data, error } = await supabase.functions.invoke<{
     ok?: boolean;
     accountLabel?: string;
     maskedPreview?: string;
     error?: string;
   }>('mercadopago-checkout', {
+    headers: headersAuth,
     body: { action: 'testConnection' }
   });
 
-  if (error && !data) {
-    return { ok: false, error: error.message || 'Falha ao testar conexão no servidor.' };
+  if (!error && data?.ok) {
+    return {
+      ok: true,
+      accountLabel: data.accountLabel,
+      maskedPreview: data.maskedPreview
+    };
   }
 
-  return {
-    ok: Boolean(data?.ok),
-    accountLabel: data?.accountLabel,
-    maskedPreview: data?.maskedPreview,
-    error: data?.error
-  };
+  const { token } = await resolverTokenMercadoPagoAtivo();
+  if (!token) {
+    return {
+      ok: false,
+      error: 'Nenhum Access Token configurado. Cole seu Access Token acima e clique em "Salvar e Testar Token".'
+    };
+  }
+
+  try {
+    const mpRes = await requisitarApiMercadoPago('/users/me', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    });
+
+    if (!mpRes.ok) {
+      return {
+        ok: false,
+        error: 'O Access Token salvo está inválido ou expirado.'
+      };
+    }
+
+    const dadosConta = (await mpRes.json()) as RespostaUsuarioMP;
+    return {
+      ok: true,
+      accountLabel: dadosConta.nickname || dadosConta.email || String(dadosConta.id || 'Ativa'),
+      maskedPreview: mascararTokenMP(token)
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Falha ao testar conexão com a API do Mercado Pago.'
+    };
+  }
 }

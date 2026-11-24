@@ -1,10 +1,10 @@
-// src/pages/AdminFinanceiro.tsx
+﻿// src/pages/AdminFinanceiro.tsx
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import { Header } from '../components/Header';
 import { imprimirCupomTermico } from '../utils/impressoraTermica';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import type {
   VendaFechada,
   StatusPagamentoGarcom,

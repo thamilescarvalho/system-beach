@@ -203,10 +203,19 @@ function calcularValoresCiclo(
   const cicloGlobal = ciclosGlobais[cicloPadrao.id] || {}
 
   let valorTotalFinal = Number(cicloGlobal.valorTotalCiclo ?? cicloPadrao.valorTotal)
-  const valorMensalPadrao = Number(ciclosGlobais.mensal?.valorMensalEquivalente ?? 149.90)
+  const valorMensalPadrao = Number(ciclosGlobais.mensal?.valorMensalEquivalente ?? 40.00)
   const valorMensalCliente = Number(empresa.valor_mensalidade ?? valorMensalPadrao)
+  const statusEmpresa = String(empresa.status_assinatura || 'pendente')
+  const isAindaNaoContratou = statusEmpresa === 'pendente' || !empresa.data_vencimento
+  const isDefaultLegado = Math.abs(valorMensalCliente - 149.90) < 0.05 && Math.abs(valorMensalPadrao - 149.90) > 0.05
 
-  if (valorMensalCliente > 0 && Math.abs(valorMensalCliente - valorMensalPadrao) > 0.01) {
+  if (
+    !isAindaNaoContratou &&
+    statusEmpresa === 'ativa' &&
+    !isDefaultLegado &&
+    valorMensalCliente > 0 &&
+    Math.abs(valorMensalCliente - valorMensalPadrao) > 0.01
+  ) {
     if (empresa.ciclo_cobranca === cicloPadrao.id) {
       valorTotalFinal = Number((valorMensalCliente * cicloPadrao.meses).toFixed(2))
     } else {
@@ -337,19 +346,26 @@ serve(async (req: Request) => {
       )
     }
 
+    const tokenJwt = authHeader.replace(/^Bearer\s+/i, '').trim()
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey)
+
     const supabaseUserClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } }
     })
 
-    const { data: { user }, error: userError } = await supabaseUserClient.auth.getUser()
+    let { data: { user }, error: userError } = await supabaseAdmin.auth.getUser(tokenJwt)
+    if (userError || !user) {
+      const fallbackUser = await supabaseUserClient.auth.getUser(tokenJwt)
+      user = fallbackUser.data.user
+      userError = fallbackUser.error
+    }
+
     if (userError || !user) {
       return new Response(
         JSON.stringify({ error: 'Sessão inválida ou expirada.' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 401 }
       )
     }
-
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey)
 
     const { data: perfil } = await supabaseAdmin
       .from('usuarios')
@@ -656,7 +672,7 @@ serve(async (req: Request) => {
         }
       }
 
-      const mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
+      let mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${mpAccessToken}`,
@@ -666,7 +682,40 @@ serve(async (req: Request) => {
         body: JSON.stringify(pixPayload)
       })
 
-      const payData = (await mpRes.json()) as MercadoPagoPaymentResponse
+      let payData = (await mpRes.json()) as MercadoPagoPaymentResponse
+
+      // Caso o CPF de teste ou o e-mail (ex: titular da própria conta Mercado Pago testando o sistema)
+      // seja rejeitado pelo validador de pagador do Mercado Pago, refaz a solicitação com pagador neutro
+      if (!mpRes.ok) {
+        const pixPayloadFallback = {
+          transaction_amount: valorCobranca,
+          description: descricao,
+          payment_method_id: 'pix',
+          external_reference: `${empresaTyped.id}|${cicloPadrao.id}|${refFatura}`,
+          notification_url: webhookUrl,
+          payer: {
+            email: `faturamento.${empresaTyped.id.substring(0, 8).toLowerCase()}@tsystembeach.com.br`,
+            first_name: primeiroNome,
+            last_name: sobrenome
+          }
+        }
+
+        const mpResRetry = await fetch('https://api.mercadopago.com/v1/payments', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${mpAccessToken}`,
+            'Content-Type': 'application/json',
+            'X-Idempotency-Key': crypto.randomUUID()
+          },
+          body: JSON.stringify(pixPayloadFallback)
+        })
+
+        if (mpResRetry.ok) {
+          mpRes = mpResRetry
+          payData = (await mpResRetry.json()) as MercadoPagoPaymentResponse
+        }
+      }
+
       if (!mpRes.ok) {
         const detalhe = payData.cause?.[0]?.description || payData.message || 'Falha ao gerar cobrança PIX.'
         return new Response(

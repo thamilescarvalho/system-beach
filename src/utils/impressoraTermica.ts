@@ -1,5 +1,6 @@
 // src/utils/impressoraTermica.ts
 import type { ItemComanda, Pagamento } from '../types';
+import { extrairInfoComandaCliente, formatarIdentificacaoLocal } from './comandasUtils';
 
 export type TipoConexaoImpressora = 'sistema' | 'bluetooth' | 'usb' | 'rede';
 export type LarguraBobina = '58mm' | '80mm';
@@ -27,6 +28,7 @@ export interface DadosCupomVenda {
   documentoEstabelecimento?: string;
   telefoneEstabelecimento?: string;
   numeroMesa: number;
+  numeroComanda?: string;
   nomeCliente?: string;
   garcomNome: string;
   itens: ItemComanda[];
@@ -237,7 +239,10 @@ function gerarPayloadEscPos(dados: DadosCupomVenda, config: ConfiguracaoImpresso
   };
 
   const qtdTotalItens = dados.itens.reduce((acc, item) => acc + item.quantidade, 0);
-  const mesaFormatada = String(dados.numeroMesa).padStart(2, '0');
+  const infoLocal = formatarIdentificacaoLocal(dados.numeroMesa);
+  const infoComanda = extrairInfoComandaCliente(dados.nomeCliente);
+  const numeroComandaCupom = dados.numeroComanda || infoComanda.numeroComanda;
+  const nomeClienteCupom = infoComanda.nomeClienteLimpo || 'CONSUMIDOR';
   const tituloCupom = dados.statusCancelada
     ? 'VENDA CANCELADA / ESTORNADA'
     : dados.isPreConta
@@ -266,8 +271,11 @@ function gerarPayloadEscPos(dados: DadosCupomVenda, config: ConfiguracaoImpresso
   // Alinhar à esquerda (ESC a 0)
   pushBytes(0x1b, 0x61, 0x00);
 
-  pushTexto(`MESA / GUARDA-SOL: #${mesaFormatada}\n`);
-  pushTexto(`CLIENTE: ${(dados.nomeCliente || 'CONSUMIDOR').toUpperCase()}\n`);
+  pushTexto(`MESA / GUARDA-SOL: ${infoLocal.rotulo.toUpperCase()}\n`);
+  if (numeroComandaCupom) {
+    pushTexto(`COMANDA: #${numeroComandaCupom}\n`);
+  }
+  pushTexto(`CLIENTE: ${nomeClienteCupom.toUpperCase()}\n`);
   pushTexto(`ATENDENTE: ${(dados.garcomNome || 'EQUIPE').toUpperCase()}\n`);
   pushTexto(`DATA/HORA: ${dados.dataHora || new Date().toLocaleString('pt-BR')}\n`);
   if (dados.codigoVenda) {
@@ -391,6 +399,10 @@ export async function imprimirCupomTermico(
   const larguraMm = config.larguraPapel === '80mm' ? '76mm' : '54mm';
   const fontPx = config.tamanhoFonte === 'grande' ? '13px' : '11px';
   const dataFormatada = dados.dataHora || new Date().toLocaleString('pt-BR');
+  const infoLocal = formatarIdentificacaoLocal(dados.numeroMesa);
+  const infoComanda = extrairInfoComandaCliente(dados.nomeCliente);
+  const numeroComandaCupom = dados.numeroComanda || infoComanda.numeroComanda;
+  const nomeClienteCupom = infoComanda.nomeClienteLimpo || 'Consumidor';
   const mesaFormatada = String(dados.numeroMesa).padStart(2, '0');
   const qtdTotalItens = dados.itens.reduce((acc, item) => acc + item.quantidade, 0);
   const tituloCupom = dados.statusCancelada
@@ -482,8 +494,9 @@ export async function imprimirCupomTermico(
         <div class="divider"></div>
         <div class="center bold" style="font-size: 11px;">${tituloCupom.toUpperCase()}</div>
         <div class="divider"></div>
-        <div class="row"><span><strong>MESA / GUARDA-SOL:</strong></span><span><strong>#${mesaFormatada}</strong></span></div>
-        <div class="row"><span>CLIENTE:</span><span>${(dados.nomeCliente || 'Consumidor').toUpperCase()}</span></div>
+        <div class="row"><span><strong>MESA / GUARDA-SOL:</strong></span><span><strong>${infoLocal.rotulo.toUpperCase()}</strong></span></div>
+        ${numeroComandaCupom ? `<div class="row"><span><strong>COMANDA:</strong></span><span><strong>#${numeroComandaCupom}</strong></span></div>` : ''}
+        <div class="row"><span>CLIENTE:</span><span>${nomeClienteCupom.toUpperCase()}</span></div>
         <div class="row"><span>ATENDENTE:</span><span>${(dados.garcomNome || 'Equipe').toUpperCase()}</span></div>
         <div class="row"><span>DATA/HORA:</span><span>${dataFormatada}</span></div>
         ${dados.codigoVenda ? `<div class="row"><span>CONTROLE:</span><span>#${dados.codigoVenda.slice(0, 8).toUpperCase()}</span></div>` : ''}

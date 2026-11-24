@@ -1,6 +1,6 @@
-// src/components/BannerDegustacao.tsx
+﻿// src/components/BannerDegustacao.tsx
 import { useContext } from 'react';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { AppContext } from '../context/AppContext';
 
 export function BannerDegustacao() {

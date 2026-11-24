@@ -1,18 +1,12 @@
-// src/components/Header.tsx
+﻿// src/components/Header.tsx
 import { useState, useContext, useRef, useEffect, useMemo, Fragment } from 'react';
-import type { ElementType } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { AppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import { BannerDegustacao } from './BannerDegustacao';
 import { AvatarUsuario } from './AvatarUsuario';
-import * as LucideIcons from 'lucide-react';
-
-interface NavItemConfig {
-  to: string;
-  icon: ElementType;
-  activePaths: string[];
-  label: string;
-}
+import { NavegacaoSistema, type NavItemConfig } from './NavegacaoSistema';
+import { formatarIdentificacaoLocal } from '../utils/comandasUtils';
+import * as LucideIcons from '../utils/lucideIcons';
 
 type CategoriaAlerta = 'bar' | 'financeiro' | 'estoque';
 
@@ -128,12 +122,13 @@ export function Header() {
     // 1. PEDIDOS PRONTOS NO BAR
     contexto.mesas.forEach((mesa) => {
       if (mesa.status !== 'ocupada' || !Array.isArray(mesa.itens)) return;
+      const localMesa = formatarIdentificacaoLocal(mesa.numero).rotulo;
       mesa.itens.forEach((item, idx) => {
         if (item.statusCozinha === 'pronto') {
           lista.push({
             id: `bar_pronto_${mesa.numero}_${item.id}`,
             categoria: 'bar',
-            titulo: `Pedido pronto • Mesa ${mesa.numero}`,
+            titulo: `Pedido pronto • ${localMesa}`,
             descricao: `${item.quantidade}x ${item.produto.nome.toUpperCase()}${
               mesa.nomeCliente ? ` (${mesa.nomeCliente})` : ''
             }`,
@@ -146,7 +141,7 @@ export function Header() {
           lista.push({
             id: `bar_pendente_${mesa.numero}_${item.id}`,
             categoria: 'bar',
-            titulo: `Em preparo • Mesa ${mesa.numero}`,
+            titulo: `Em preparo • ${localMesa}`,
             descricao: `${item.quantidade}x ${item.produto.nome.toUpperCase()}`,
             detalheTempo: formatarDiaMesHora(item.horaPedido),
             ordemTimestamp: converterHoraPedidoMs(item.horaPedido, idx),
@@ -468,70 +463,6 @@ export function Header() {
     ...(isAdmin ? [{ to: '/admin', icon: LucideIcons.ShieldCheck, label: 'Gestão', activePaths: ['/admin'] }] : [])
   ], [isAdmin]);
 
-  // Menu Inferior
-  const [dockHoverIndex, setDockHoverIndex] = useState<number | null>(null);
-  const [dockScrubIndex, setDockScrubIndex] = useState<number | null>(null);
-  const activeDockIndex = dockScrubIndex ?? dockHoverIndex;
-
-  const dockNavRef = useRef<HTMLElement>(null);
-  const dockItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const isTouchScrubbingRef = useRef<boolean>(false);
-
-  const getClosestDockIndex = (clientX: number, clientY: number): number | null => {
-    if (!dockNavRef.current) return null;
-    const navRect = dockNavRef.current.getBoundingClientRect();
-    if (clientY < navRect.top - 60 || clientY > navRect.bottom + 40) {
-      return null;
-    }
-
-    let closest: number | null = null;
-    let minDiff = Infinity;
-
-    dockItemRefs.current.forEach((el, idx) => {
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const centerX = r.left + r.width / 2;
-      const diff = Math.abs(clientX - centerX);
-      if (diff < minDiff && diff < r.width * 1.35) {
-        minDiff = diff;
-        closest = idx;
-      }
-    });
-
-    return closest;
-  };
-
-  const handleDockTouchStart = (e: React.TouchEvent) => {
-    isTouchScrubbingRef.current = false;
-    const touch = e.touches[0];
-    const idx = getClosestDockIndex(touch.clientX, touch.clientY);
-    setDockScrubIndex(idx);
-  };
-
-  const handleDockTouchMove = (e: React.TouchEvent) => {
-    isTouchScrubbingRef.current = true;
-    const touch = e.touches[0];
-    const idx = getClosestDockIndex(touch.clientX, touch.clientY);
-    setDockScrubIndex(idx);
-  };
-
-  const handleDockTouchEnd = () => {
-    if (dockScrubIndex !== null && navItems[dockScrubIndex]) {
-      navigate(navItems[dockScrubIndex].to);
-    }
-    setDockScrubIndex(null);
-    isTouchScrubbingRef.current = false;
-  };
-
-  const handleDockTouchCancel = () => {
-    setDockScrubIndex(null);
-    isTouchScrubbingRef.current = false;
-  };
-
-  const handleDockItemClick = (destino: string) => {
-    navigate(destino);
-  };
-
   const handleVoltar = () => {
     if (path === '/admin/financeiro/metricas') {
       navigate('/admin/financeiro');
@@ -559,7 +490,12 @@ export function Header() {
   const getPageTitle = () => {
     if (isHome) return nomeMarca;
     if (path === '/mesas') return 'Guarda-Sóis';
-    if (isComanda) return `Mesa ${path.split('/').pop()}`;
+    if (isComanda) {
+      const numSegment = Number(path.split('/').pop());
+      return Number.isFinite(numSegment)
+        ? formatarIdentificacaoLocal(numSegment).rotulo
+        : `Mesa ${path.split('/').pop()}`;
+    }
     if (path === '/cozinha') return 'Bar e Cozinha';
     if (path === '/painel') return 'Painel de Vendas';
     if (path === '/admin/estoque') return 'Estoque';
@@ -574,25 +510,10 @@ export function Header() {
     return nomeMarca;
   };
 
-  // Paleta de cores do botão voltar alinhada à identidade visual de cada página
+  // Paleta de cores do botão voltar alinhada à identidade visual verde-esmeralda do sistema
   const estiloBotaoVoltar = useMemo(() => {
-    if (path === '/mesas') {
-      return 'text-yellow-600 bg-yellow-50/80 border-yellow-200/80 hover:bg-yellow-100/90 hover:text-yellow-700 hover:border-yellow-300 hover:shadow-yellow-500/20';
-    }
-    if (isComanda) {
-      return 'text-teal-700 bg-teal-50/80 border-teal-200/80 hover:bg-teal-100/90 hover:text-teal-800 hover:border-teal-300 hover:shadow-teal-500/20';
-    }
-    if (path === '/cozinha') {
-      return 'text-green-600 bg-green-50/80 border-green-200/80 hover:bg-green-100/90 hover:text-green-700 hover:border-green-300 hover:shadow-green-500/20';
-    }
-    if (path === '/painel' || path.startsWith('/admin/financeiro')) {
+    if (path === '/mesas' || isComanda || path === '/cozinha' || path === '/painel' || path.startsWith('/admin/')) {
       return 'text-emerald-700 bg-emerald-50/80 border-emerald-200/80 hover:bg-emerald-100/90 hover:text-emerald-800 hover:border-emerald-300 hover:shadow-emerald-500/20';
-    }
-    if (path === '/admin/estoque' || path === '/admin/equipe') {
-      return 'text-indigo-600 bg-indigo-50/80 border-indigo-200/80 hover:bg-indigo-100/90 hover:text-indigo-700 hover:border-indigo-300 hover:shadow-indigo-500/20';
-    }
-    if (path.startsWith('/admin/assinatura') || path === '/admin/impressora') {
-      return 'text-yellow-700 bg-yellow-50/80 border-yellow-200/80 hover:bg-yellow-100/90 hover:text-yellow-800 hover:border-yellow-300 hover:shadow-yellow-500/20';
     }
     return 'text-slate-600 bg-slate-100/80 border-slate-200/80 hover:bg-slate-200/70 hover:text-slate-900 hover:border-slate-300 hover:shadow-slate-500/15';
   }, [path, isComanda]);
@@ -606,42 +527,14 @@ export function Header() {
 
   return (
     <Fragment>
-      {/* Barra lateral Desktop */}
-      <aside className="fixed left-0 top-0 bottom-0 w-18 bg-white border-r border-slate-200 hidden md:flex flex-col z-50">
-        <div className="h-16 flex items-center justify-center border-b border-slate-50 shrink-0">
-          <Link to="/" className="text-yellow-600 hover:scale-110 transition-transform duration-300" aria-label="Início">
-            <LucideIcons.Umbrella size={22} strokeWidth={2} />
-          </Link>
-        </div>
-        <nav className="flex-1 flex flex-col items-center gap-6 py-10">
-          {navItems.map((item) => {
-            const isCurrentActive = item.activePaths.some(p => path === p || (p !== '/' && path.startsWith(`${p}/`)));
-            const ItemIcon = item.icon;
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                title={item.label}
-                aria-label={item.label}
-                className={`group relative w-11 h-11 rounded-4xl flex items-center justify-center transition-all duration-300 ease-out hover:scale-120 hover:translate-x-5 hover:shadow-3xl hover:shadow-slate-500/40 active:scale-95 ${
-                  isCurrentActive
-                    ? 'bg-yellow-50 text-yellow-500 border border-yellow-200/80 shadow-md shadow-yellow-500/30'
-                    : 'text-slate-400 hover:bg-yellow-50 hover:text-yellow-500 hover:border hover:border-yellow-200'
-                }`}
-              >
-                <ItemIcon size={22} strokeWidth={2} className="transition-transform duration-300 group-hover:scale-110" />
-                {isCurrentActive && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 bg-yellow-500 rounded-r-full shadow-sm shadow-yellow-500/50" />
-                )}
-                {/* Tooltip flutuante */}
-                <span className="absolute left-full ml-3 px-2.5 py-1 rounded-4xl bg-slate-800 text-white text-[10px] font-sans whitespace-nowrap opacity-0 group-hover:opacity-100 -translate-x-2 group-hover:translate-x-0 transition-all duration-200 pointer-events-none shadow-lg shadow-slate-900/20 z-50">
-                  {item.label}
-                </span>
-              </Link>
-            );
-          })}
-        </nav>
-      </aside>
+      {/* Navegação Principal 5D (Barra Lateral Desktop + Menu Inferior Fixo Mobile) */}
+      <NavegacaoSistema
+        navItems={navItems}
+        currentPath={path}
+        showBottomNav={showBottomNav}
+        temPedidoProntoNaoLido={temPedidoProntoNaoLido}
+        onNavigate={navigate}
+      />
 
       {/* Header Superior Fixo (com BannerDegustacao integrado quando ativo) */}
       <header className="fixed top-0 right-0 left-0 md:left-18 bg-white/80 backdrop-blur-md border-b border-slate-300 flex flex-col pt-safe z-40">
@@ -911,7 +804,7 @@ export function Header() {
                     <button
                       type="button"
                       onClick={() => { navigate('/master'); setMenuAberto(false); }}
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-green-700 hover:bg-indigo-50 transition-colors text-left"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition-colors text-left"
                     >
                       <LucideIcons.ShieldCheck size={16} /> Command Center
                     </button>
@@ -932,7 +825,7 @@ export function Header() {
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-yellow-700 hover:bg-rose-50 transition-colors text-left"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors text-left"
                   >
                     <LucideIcons.LogOut size={16} strokeWidth={2.5} /> Sair
                   </button>
@@ -946,84 +839,6 @@ export function Header() {
       {/* Espaçadores automáticos da página (safe-area iOS + BannerDegustacao) */}
       <div className="h-safe-top w-full shrink-0" aria-hidden="true" />
       {emPeriodoDeTeste && <div className="h-9 sm:h-10 w-full shrink-0" aria-hidden="true" />}
-
-      {/* Header Inferior Mobile  */}
-      {showBottomNav && (
-        <nav
-          ref={dockNavRef}
-          onTouchStart={handleDockTouchStart}
-          onTouchMove={handleDockTouchMove}
-          onTouchEnd={handleDockTouchEnd}
-          onTouchCancel={handleDockTouchCancel}
-          onMouseLeave={() => setDockHoverIndex(null)}
-          className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xl border-t border-slate-200/80 md:hidden pb-safe z-50 shadow-2xl shadow-slate-900/15 select-none"
-        >
-          <div className="flex items-center justify-around h-16 px-2 w-full">
-          {navItems.map((item, index) => {
-            const isSelected = activeDockIndex === index;
-            const isAdjacent = activeDockIndex !== null && Math.abs(activeDockIndex - index) === 1;
-            const isCurrentActive = item.activePaths.some(p => path === p || (p !== '/' && path.startsWith(`${p}/`)));
-            const ItemIcon = item.icon;
-
-            return (
-              <button
-                key={item.to}
-                ref={el => { dockItemRefs.current[index] = el; }}
-                type="button"
-                onClick={() => handleDockItemClick(item.to)}
-                onMouseEnter={() => setDockHoverIndex(index)}
-                onMouseLeave={() => setDockHoverIndex(null)}
-                aria-label={item.label}
-                className={`relative flex-1 flex flex-col items-center justify-center py-1 transition-all duration-300 ease-out cursor-pointer select-none touch-none ${
-                  isSelected
-                    ? '-translate-y-4 z-30 scale-115'
-                    : isAdjacent
-                      ? '-translate-y-1.5 z-20 scale-105'
-                      : 'translate-y-0 z-10 scale-100'
-                }`}
-              >
-                {/* Ícone */}
-                <div
-                  className={`w-10 h-10 rounded-4xl flex items-center justify-center transition-all duration-300 ease-out relative ${
-                    isSelected
-                      ? 'bg-linear-to-b from-white to-yellow-50 text-yellow-500 border border-yellow-200 shadow-xl shadow-yellow-500/30 ring-1 ring-yellow-400/20'
-                      : isAdjacent
-                        ? 'bg-white/95 text-slate-700 border border-slate-200/80 shadow-md shadow-slate-300/40'
-                        : isCurrentActive
-                          ? 'bg-yellow-100 text-yellow-500 border border-yellow-200/50 shadow-xs'
-                          : 'bg-transparent text-slate-400 hover:text-slate-500'
-                  }`}
-                >
-                  <ItemIcon
-                    size={isSelected ? 22 : 20}
-                    strokeWidth={2}
-                    className={`transition-transform duration-300 ${isSelected ? 'scale-110 animate-pulse' : ''}`}
-                  />
-                  {item.to === '/cozinha' && temPedidoProntoNaoLido && (
-                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white animate-pulse" />
-                  )}
-                </div>
-
-                {/* Label */}
-                <span
-                  className={`text-[10px] tracking-wide leading-none truncate max-w-full px-1 mt-1 font-sans transition-all duration-300 ${
-                    isSelected
-                      ? 'font-bold text-yellow-600 scale-105'
-                      : isAdjacent
-                        ? 'font-normal text-slate-800'
-                        : isCurrentActive
-                          ? 'font-normal tracking-wider text-slate-600'
-                          : 'font-normal text-slate-400'
-                  }`}
-                >
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
-          </div>
-        </nav>
-      )}
     </Fragment>
   );
 }

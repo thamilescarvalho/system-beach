@@ -1,7 +1,7 @@
-// src/pages/Login.tsx
+﻿// src/pages/Login.tsx
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { useAppContext } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { VitrineSistemaDesktop } from '../components/VitrineSistemaDesktop';
@@ -9,7 +9,7 @@ import { BotaoWhatsappFlutuante } from '../components/BotaoWhatsappFlutuante';
 import {
   carregarConfiguracaoGlobalSaaS,
   obterConfiguracaoGlobalLocal,
-  obterUrlBaseSistema,
+  obterUrlRedirecionamentoAuth,
   type ConfiguracaoGlobalSaaS,
 } from '../utils/configuracoesSaaS';
 
@@ -182,7 +182,7 @@ export function Login() {
     setSucessoMensagem('');
 
     try {
-      const redirectUrl = `${obterUrlBaseSistema()}/login?modo=redefinir-senha`;
+      const redirectUrl = `${obterUrlRedirecionamentoAuth()}/login?modo=redefinir-senha`;
       const { error } = await supabase.auth.resetPasswordForEmail(emailLimpo, {
         redirectTo: redirectUrl,
       });

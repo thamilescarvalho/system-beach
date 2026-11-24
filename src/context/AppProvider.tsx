@@ -4,6 +4,14 @@ import type { ReactNode } from 'react';
 import { supabase } from '../lib/supabase';
 import { AppContext } from './AppContext';
 import type { EmpresaSaaS } from './AppContext';
+import {
+  COMANDA_ID_PADRAO,
+  OFFSET_COMANDA_AVULSA,
+  extrairSubcomandasDaMesa,
+  limparNumeroCartao,
+  serializarSubcomandasParaNomeCliente,
+  validarCartaoComandaDisponivel
+} from '../utils/comandasUtils';
 import type {
   Mesa,
   ItemComanda,
@@ -445,7 +453,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       perfil.cargo !== 'super_admin' &&
       metadata?.requer_plano_inicial === true
     ) {
-      await supabase
+      await supabase.rpc('normalizar_empresa_pendente_onboarding', {
+        p_empresa_id: perfil.empresa_id
+      });
+
+      const { error: errUpdEmp } = await supabase
         .from('empresas')
         .update({
           status_assinatura: 'pendente',
@@ -453,13 +465,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })
         .eq('id', perfil.empresa_id);
 
-      await supabase.auth.updateUser({
-        data: { requer_plano_inicial: false }
-      }).catch(() => null);
+      if (!errUpdEmp) {
+        await supabase.auth
+          .updateUser({
+            data: { requer_plano_inicial: false }
+          })
+          .catch(() => null);
+      }
     }
 
     return (perfil as DBUsuario | null) ?? null;
   }, []);
+
+  const normalizarRegistroEmpresa = useCallback(
+    (rawEmpresa: Record<string, unknown>, metadata?: Record<string, unknown>): EmpresaSaaS => {
+      const statusBanco = String(rawEmpresa.status_assinatura || 'pendente');
+      const valorMensal = Number(rawEmpresa.valor_mensalidade ?? 149.90);
+
+      // Regra de Negócio: O período de 7 dias grátis ('degustacao') NUNCA é liberado automaticamente
+      // no auto-cadastro (/cadastro); ele só existe quando ativado pelo Super Admin no painel /master
+      // (que define valor_mensalidade = 0). Se o banco estiver com 'degustacao' mas valor_mensalidade > 0
+      // (ou requer_plano_inicial === true), força o status para 'pendente'.
+      const isTrialAutomaticoNaoAutorizado =
+        (statusBanco === 'degustacao' && valorMensal > 0) ||
+        (metadata?.requer_plano_inicial === true && statusBanco === 'degustacao');
+
+      return {
+        id: String(rawEmpresa.id),
+        nome_fantasia: String(rawEmpresa.nome_fantasia || ''),
+        status_assinatura: isTrialAutomaticoNaoAutorizado ? 'pendente' : statusBanco,
+        data_vencimento: isTrialAutomaticoNaoAutorizado
+          ? ''
+          : String(rawEmpresa.data_vencimento || ''),
+        valor_mensalidade: valorMensal,
+        plano_nome: String(rawEmpresa.plano_nome || 'Assinatura Premium'),
+        ciclo_cobranca: String(rawEmpresa.ciclo_cobranca || 'semestral'),
+        documento: String(rawEmpresa.documento || ''),
+        telefone: String(rawEmpresa.telefone || ''),
+        nome_exibicao: String(rawEmpresa.nome_exibicao || ''),
+        email_contato: String(rawEmpresa.email_contato || '')
+      };
+    },
+    []
+  );
 
   const carregarENormalizarEmpresa = useCallback(async (
     empresaId: string,
@@ -474,12 +522,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     if (!rawEmpresa) return null;
 
-    const statusAtual = String(rawEmpresa.status_assinatura || 'pendente');
-    const valorMensal = Number(rawEmpresa.valor_mensalidade ?? 149.90);
-    const veioDeAutoAtendimentoSemTrialSuperAdmin = metadata?.requer_plano_inicial === true;
+    const normalizada = normalizarRegistroEmpresa(rawEmpresa as Record<string, unknown>, metadata);
 
-    if (veioDeAutoAtendimentoSemTrialSuperAdmin) {
-      await supabase
+    if (
+      normalizada.status_assinatura === 'pendente' &&
+      String(rawEmpresa.status_assinatura) === 'degustacao'
+    ) {
+      await supabase.rpc('normalizar_empresa_pendente_onboarding', {
+        p_empresa_id: empresaId
+      });
+
+      const { error: errUpd } = await supabase
         .from('empresas')
         .update({
           status_assinatura: 'pendente',
@@ -487,39 +540,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })
         .eq('id', empresaId);
 
-      await supabase.auth.updateUser({
-        data: { requer_plano_inicial: false }
-      }).catch(() => null);
-
-      return {
-        id: String(rawEmpresa.id),
-        nome_fantasia: String(rawEmpresa.nome_fantasia || ''),
-        status_assinatura: 'pendente',
-        data_vencimento: '',
-        valor_mensalidade: valorMensal,
-        plano_nome: String(rawEmpresa.plano_nome || 'Assinatura Premium'),
-        ciclo_cobranca: String(rawEmpresa.ciclo_cobranca || 'semestral'),
-        documento: String(rawEmpresa.documento || ''),
-        telefone: String(rawEmpresa.telefone || ''),
-        nome_exibicao: String(rawEmpresa.nome_exibicao || ''),
-        email_contato: String(rawEmpresa.email_contato || '')
-      };
+      if (!errUpd && metadata?.requer_plano_inicial === true) {
+        await supabase.auth
+          .updateUser({
+            data: { requer_plano_inicial: false }
+          })
+          .catch(() => null);
+      }
     }
 
-    return {
-      id: String(rawEmpresa.id),
-      nome_fantasia: String(rawEmpresa.nome_fantasia || ''),
-      status_assinatura: statusAtual,
-      data_vencimento: String(rawEmpresa.data_vencimento || ''),
-      valor_mensalidade: valorMensal,
-      plano_nome: String(rawEmpresa.plano_nome || 'Assinatura Premium'),
-      ciclo_cobranca: String(rawEmpresa.ciclo_cobranca || 'semestral'),
-      documento: String(rawEmpresa.documento || ''),
-      telefone: String(rawEmpresa.telefone || ''),
-      nome_exibicao: String(rawEmpresa.nome_exibicao || ''),
-      email_contato: String(rawEmpresa.email_contato || '')
-    };
-  }, []);
+    return normalizada;
+  }, [normalizarRegistroEmpresa]);
 
   const sincronizarSessaoSegura = useCallback(async () => {
     try {
@@ -735,6 +766,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     try {
+      const carregarTabelasAdmin = isAdminRef.current;
+      const respostaVazia = Promise.resolve({ data: null, error: null });
+
       const [
         resMesas,
         resProds,
@@ -750,15 +784,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ] = await Promise.all([
         supabase.from('mesas').select('*').eq('empresa_id', eid).is('deletado_em', null).order('numero'),
         supabase.from('produtos').select('*').eq('empresa_id', eid).is('deletado_em', null).order('id'),
-        supabase.from('vendas').select('*').eq('empresa_id', eid).order('data_fechamento', { ascending: false }).limit(500),
+        supabase.from('vendas').select('*').eq('empresa_id', eid).order('data_fechamento', { ascending: false }).limit(carregarTabelasAdmin ? 500 : 120),
         supabase.from('usuarios').select('id, nome, avatar, cargo, empresa_id, email, status, telefone').eq('empresa_id', eid).is('deletado_em', null),
-        supabase.from('historico_estoque').select('*').eq('empresa_id', eid).order('data', { ascending: false }).limit(300),
+        carregarTabelasAdmin
+          ? supabase.from('historico_estoque').select('*').eq('empresa_id', eid).order('data', { ascending: false }).limit(300)
+          : respostaVazia,
         supabase.from('categorias').select('*').eq('empresa_id', eid).is('deletado_em', null).order('ordem', { ascending: true }),
         supabase.from('pagamentos_garcons').select('*').eq('empresa_id', eid).is('deletado_em', null).order('data_pagamento', { ascending: false }).limit(200),
         supabase.from('empresas').select('*').eq('id', eid).limit(1).maybeSingle(),
-        supabase.from('contas_financeiras').select('*').eq('empresa_id', eid).is('deletado_em', null).order('padrao', { ascending: false }).order('created_at', { ascending: true }),
-        supabase.from('movimentacoes_caixa').select('*').eq('empresa_id', eid).is('deletado_em', null).order('data_movimentacao', { ascending: false }).limit(500),
-        supabase.from('notas_compra_estoque').select('*, itens_nota_compra(*)').eq('empresa_id', eid).order('data_compra', { ascending: false }).order('created_at', { ascending: false }).limit(200)
+        carregarTabelasAdmin
+          ? supabase.from('contas_financeiras').select('*').eq('empresa_id', eid).is('deletado_em', null).order('padrao', { ascending: false }).order('created_at', { ascending: true })
+          : respostaVazia,
+        carregarTabelasAdmin
+          ? supabase.from('movimentacoes_caixa').select('*').eq('empresa_id', eid).is('deletado_em', null).order('data_movimentacao', { ascending: false }).limit(500)
+          : respostaVazia,
+        carregarTabelasAdmin
+          ? supabase.from('notas_compra_estoque').select('*, itens_nota_compra(*)').eq('empresa_id', eid).order('data_compra', { ascending: false }).order('created_at', { ascending: false }).limit(200)
+          : respostaVazia
       ]);
 
       let dadosMesas = resMesas.data as DBMesa[] | null;
@@ -839,21 +881,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       if (resEmpresa.data) {
-        const statusBanco = String(resEmpresa.data.status_assinatura || 'pendente');
-        const valorMensalBanco = Number(resEmpresa.data.valor_mensalidade ?? 149.90);
-        setDadosEmpresa({
-          id: resEmpresa.data.id,
-          nome_fantasia: resEmpresa.data.nome_fantasia,
-          status_assinatura: statusBanco,
-          data_vencimento: resEmpresa.data.data_vencimento || '',
-          valor_mensalidade: valorMensalBanco,
-          plano_nome: resEmpresa.data.plano_nome || 'Assinatura Premium',
-          ciclo_cobranca: resEmpresa.data.ciclo_cobranca || 'semestral',
-          documento: resEmpresa.data.documento || '',
-          telefone: resEmpresa.data.telefone || '',
-          nome_exibicao: resEmpresa.data.nome_exibicao || '',
-          email_contato: resEmpresa.data.email_contato || ''
-        });
+        setDadosEmpresa(normalizarRegistroEmpresa(resEmpresa.data as Record<string, unknown>));
       } else if (!silencioso && !resEmpresa.error) {
         setDadosEmpresa(null);
       }
@@ -863,7 +891,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setCarregandoContexto(false);
     }
-  }, [obterEmpresaId]);
+  }, [obterEmpresaId, normalizarRegistroEmpresa]);
 
   const recarregarTabela = useCallback(async (tabela: TabelaSync) => {
     const eid = obterEmpresaId();
@@ -909,25 +937,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else if (tabela === 'empresas') {
         const { data } = await supabase.from('empresas').select('*').eq('id', eid).limit(1).maybeSingle();
         if (data) {
-          setDadosEmpresa({
-            id: data.id,
-            nome_fantasia: data.nome_fantasia,
-            status_assinatura: String(data.status_assinatura || 'pendente'),
-            data_vencimento: data.data_vencimento || '',
-            valor_mensalidade: Number(data.valor_mensalidade ?? 149.90),
-            plano_nome: data.plano_nome || 'Assinatura Premium',
-            ciclo_cobranca: data.ciclo_cobranca || 'semestral',
-            documento: data.documento || '',
-            telefone: data.telefone || '',
-            nome_exibicao: data.nome_exibicao || '',
-            email_contato: data.email_contato || ''
-          });
+          setDadosEmpresa(normalizarRegistroEmpresa(data as Record<string, unknown>));
         }
       }
     } catch (err) {
       console.warn(`Falha ao sincronizar tabela ${tabela}:`, err);
     }
-  }, [obterEmpresaId]);
+  }, [obterEmpresaId, normalizarRegistroEmpresa]);
 
   // Personalização: nome exibido no topo do sistema
   const atualizarIdentidadeEmpresa = useCallback(async (nomeExibicao: string): Promise<void> => {
@@ -1629,6 +1645,308 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await carregarDados(true);
   };
 
+  const transferirMesa = async (numeroOrigem: number, numeroDestino: number) => {
+    const eid = obterEmpresaId();
+    if (!eid) throw new Error('Estabelecimento não identificado.');
+    if (numeroOrigem === numeroDestino) return;
+
+    const mesaOrigem = mesas.find((m) => m.numero === numeroOrigem);
+    const mesaDestino = mesas.find((m) => m.numero === numeroDestino);
+
+    if (!mesaOrigem || mesaOrigem.status !== 'ocupada') {
+      throw new Error('A mesa de origem não está ocupada.');
+    }
+    if (!mesaDestino || mesaDestino.status !== 'livre') {
+      throw new Error('O guarda-sol de destino não está livre.');
+    }
+
+    const { error: errDestino } = await supabase
+      .from('mesas')
+      .update({
+        status: 'ocupada',
+        itens: mesaOrigem.itens,
+        nome_cliente: mesaOrigem.nomeCliente || '',
+        garcom_id: mesaOrigem.garcomId || garcomLogado?.id || null,
+        garcom_nome: mesaOrigem.garcomNome || garcomLogado?.nome || null,
+      })
+      .eq('numero', numeroDestino)
+      .eq('empresa_id', eid);
+
+    garantirSucesso(errDestino, 'Não foi possível transferir os itens para o guarda-sol de destino.');
+
+    const { error: errOrigem } = await supabase
+      .from('mesas')
+      .update({
+        status: 'livre',
+        itens: [],
+        nome_cliente: '',
+        garcom_id: null,
+        garcom_nome: null,
+      })
+      .eq('numero', numeroOrigem)
+      .eq('empresa_id', eid);
+
+    garantirSucesso(errOrigem, 'Não foi possível liberar o guarda-sol de origem.');
+
+    setMesas((prev) =>
+      prev.map((m) => {
+        if (m.numero === numeroDestino) {
+          return {
+            ...m,
+            status: 'ocupada',
+            itens: mesaOrigem.itens,
+            nomeCliente: mesaOrigem.nomeCliente || '',
+            garcomId: mesaOrigem.garcomId || garcomLogado?.id,
+            garcomNome: mesaOrigem.garcomNome || garcomLogado?.nome,
+          };
+        }
+        if (m.numero === numeroOrigem) {
+          return {
+            ...m,
+            status: 'livre',
+            itens: [],
+            nomeCliente: '',
+            garcomId: undefined,
+            garcomNome: undefined,
+          };
+        }
+        return m;
+      })
+    );
+
+    await registrarAuditoria(
+      'TRANSFERENCIA',
+      'MESA',
+      `Comanda da Mesa ${numeroOrigem} (${mesaOrigem.nomeCliente || 'Sem Nome'}) transferida para Mesa ${numeroDestino}.`
+    );
+    await carregarDados(true);
+  };
+
+  const verificarCartaoComandaDisponivelRealtime = useCallback(
+    async (
+      numeroCartao: string,
+      ignorarComandaId?: string
+    ): Promise<{ disponivel: boolean; localConflito?: string }> => {
+      const cartaoLimpo = limparNumeroCartao(numeroCartao);
+      if (!cartaoLimpo) {
+        return { disponivel: false, localConflito: 'Número de comanda inválido' };
+      }
+
+      const validacaoLocal = validarCartaoComandaDisponivel(mesas, cartaoLimpo, ignorarComandaId);
+      if (!validacaoLocal.disponivel) {
+        return validacaoLocal;
+      }
+
+      const eid = obterEmpresaId();
+      if (!eid) return validacaoLocal;
+
+      const { data, error } = await supabase
+        .from('mesas')
+        .select('id, numero, status, garcom_id, garcom_nome, nome_cliente, itens')
+        .eq('empresa_id', eid)
+        .eq('status', 'ocupada')
+        .is('deletado_em', null);
+
+      if (error || !data) {
+        throw new Error(
+          'Não foi possível validar a disponibilidade da comanda com o servidor. Tente novamente.'
+        );
+      }
+
+      const mesasAtivasServidor = (data as DBMesa[]).map(mapearMesaDB);
+      return validarCartaoComandaDisponivel(mesasAtivasServidor, cartaoLimpo, ignorarComandaId);
+    },
+    [mesas, obterEmpresaId]
+  );
+
+  const abrirComandaAvulsa = async (numeroCartao: string, nomeCliente: string): Promise<number> => {
+    const eid = obterEmpresaId();
+    if (!eid) throw new Error('Estabelecimento não identificado.');
+
+    const cartaoLimpo = limparNumeroCartao(numeroCartao);
+    if (!cartaoLimpo) {
+      throw new Error('Informe um número de cartão/comanda válido (1 a 99999).');
+    }
+
+    const nomeLimpo = nomeCliente.replace(/\|/g, ' ').trim().toUpperCase();
+    if (!nomeLimpo) {
+      throw new Error('Informe o nome do cliente para abrir a comanda.');
+    }
+
+    const validacao = validarCartaoComandaDisponivel(mesas, cartaoLimpo);
+    if (!validacao.disponivel) {
+      throw new Error(`O cartão #${cartaoLimpo} já está em uso em ${validacao.localConflito}.`);
+    }
+
+    const numeroVirtual = OFFSET_COMANDA_AVULSA + parseInt(cartaoLimpo, 10);
+    const nomeFormatado = `#${cartaoLimpo} ${nomeLimpo}`;
+
+    const { data: linhaExistente } = await supabase
+      .from('mesas')
+      .select('id, status')
+      .eq('empresa_id', eid)
+      .eq('numero', numeroVirtual)
+      .is('deletado_em', null)
+      .maybeSingle();
+
+    if (linhaExistente) {
+      if (linhaExistente.status === 'ocupada') {
+        throw new Error(`O cartão #${cartaoLimpo} já está com uma comanda avulsa em aberto.`);
+      }
+      const { error: errUpd } = await supabase
+        .from('mesas')
+        .update({
+          status: 'ocupada',
+          itens: [],
+          nome_cliente: nomeFormatado,
+          garcom_id: garcomLogado?.id || null,
+          garcom_nome: garcomLogado?.nome || null
+        })
+        .eq('id', linhaExistente.id)
+        .eq('empresa_id', eid);
+      garantirSucesso(errUpd, 'Não foi possível abrir a comanda avulsa.');
+    } else {
+      const { error: errIns } = await supabase.from('mesas').insert([
+        {
+          numero: numeroVirtual,
+          status: 'ocupada',
+          itens: [],
+          nome_cliente: nomeFormatado,
+          garcom_id: garcomLogado?.id || null,
+          garcom_nome: garcomLogado?.nome || null,
+          empresa_id: eid
+        }
+      ]);
+      garantirSucesso(errIns, 'Não foi possível criar a comanda avulsa.');
+    }
+
+    await recarregarTabela('mesas');
+    return numeroVirtual;
+  };
+
+  const finalizarSubcomandaMesa = async (params: {
+    numeroMesa: number;
+    comandaId: string;
+    numeroComanda: string;
+    nomeCliente: string;
+    itensSubcomanda: ItemComanda[];
+    valorTaxa?: number;
+    pagamentosRealizados: Pagamento[];
+    valorDesconto?: number;
+  }): Promise<{ mesaContinuaOcupada: boolean }> => {
+    const eid = obterEmpresaId();
+    const mesa = mesas.find((m) => m.numero === params.numeroMesa);
+    if (!mesa || !eid) {
+      throw new Error('Mesa ou comanda não encontrada.');
+    }
+
+    const valorTaxa = params.valorTaxa || 0;
+    const valorDesconto = params.valorDesconto || 0;
+
+    let totalSubcomanda = params.itensSubcomanda.reduce(
+      (total, item) => total + item.produto.preco * item.quantidade,
+      0
+    );
+    const itensFinais = [...params.itensSubcomanda];
+
+    if (valorTaxa > 0) {
+      totalSubcomanda += valorTaxa;
+      itensFinais.push({
+        id: `taxa-${Date.now()}`,
+        produto: {
+          id: 999,
+          nome: 'Valor Guarda-Sol',
+          preco: valorTaxa,
+          categoria: 'Outros',
+          ativo: true,
+          precoCusto: 0
+        },
+        quantidade: 1,
+        statusCozinha: 'entregue'
+      });
+    }
+
+    if (valorDesconto > 0) {
+      const descontoEfetivo = Math.min(totalSubcomanda, valorDesconto);
+      totalSubcomanda = Math.max(0, Number((totalSubcomanda - descontoEfetivo).toFixed(2)));
+      itensFinais.push({
+        id: `desconto-${Date.now()}`,
+        produto: {
+          id: 998,
+          nome: 'Desconto Aplicado',
+          preco: -descontoEfetivo,
+          categoria: 'Outros',
+          ativo: true,
+          precoCusto: 0
+        },
+        quantidade: 1,
+        statusCozinha: 'entregue'
+      });
+    }
+
+    const cartaoLimpo = limparNumeroCartao(params.numeroComanda);
+    const nomeLimpo = params.nomeCliente.replace(/\|/g, ' ').trim().toUpperCase();
+    const fallbackNomeMesa =
+      mesa.nomeCliente && !mesa.nomeCliente.includes('|') && !mesa.nomeCliente.startsWith('#')
+        ? mesa.nomeCliente
+        : '';
+    const nomeClienteVenda = cartaoLimpo
+      ? `#${cartaoLimpo}${nomeLimpo ? ` ${nomeLimpo}` : ''}`
+      : nomeLimpo || fallbackNomeMesa;
+
+    const { error: errVenda } = await supabase.from('vendas').insert([
+      {
+        numero_mesa: mesa.numero,
+        nome_cliente: nomeClienteVenda,
+        garcom_nome: garcomLogado?.nome || 'Sistema',
+        itens: itensFinais,
+        total: totalSubcomanda,
+        pagamentos: params.pagamentosRealizados,
+        status: 'fechada',
+        empresa_id: eid
+      }
+    ]);
+    garantirSucesso(errVenda, 'Não foi possível registrar o fechamento da comanda.');
+
+    const itensRestantes = (mesa.itens || []).filter(
+      (i) => (i.comandaId || COMANDA_ID_PADRAO) !== params.comandaId
+    );
+    const subsRestantes = extrairSubcomandasDaMesa(mesa).filter(
+      (s) => s.id !== params.comandaId
+    );
+    const mesaContinuaOcupada = itensRestantes.length > 0 || subsRestantes.length > 0;
+
+    if (mesaContinuaOcupada) {
+      const novoNomeCliente = serializarSubcomandasParaNomeCliente(subsRestantes);
+      const { error: errMesa } = await supabase
+        .from('mesas')
+        .update({
+          status: 'ocupada',
+          itens: itensRestantes,
+          nome_cliente: novoNomeCliente
+        })
+        .eq('numero', params.numeroMesa)
+        .eq('empresa_id', eid);
+      garantirSucesso(errMesa, 'Venda gravada, mas houve falha ao atualizar as demais comandas.');
+    } else {
+      const { error: errMesa } = await supabase
+        .from('mesas')
+        .update({
+          status: 'livre',
+          itens: [],
+          garcom_id: null,
+          garcom_nome: null,
+          nome_cliente: null
+        })
+        .eq('numero', params.numeroMesa)
+        .eq('empresa_id', eid);
+      garantirSucesso(errMesa, 'Venda gravada, mas houve falha ao liberar a mesa.');
+    }
+
+    await Promise.all([recarregarTabela('mesas'), recarregarTabela('vendas')]);
+    return { mesaContinuaOcupada };
+  };
+
   const atualizarStatusCozinha = async (numeroMesa: number, idItem: string, status: 'pendente' | 'preparo' | 'pronto' | 'entregue') => {
     const eid = obterEmpresaId();
     const mesa = mesas.find(m => m.numero === numeroMesa);
@@ -1647,6 +1965,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       if (rpcErr) {
+        await supabase.from('mesas').update({ itens: novosItens }).eq('numero', numeroMesa).eq('empresa_id', eid);
+      }
+    }
+    await carregarDados(true);
+  };
+
+  const atualizarStatusLoteCozinha = async (
+    numeroMesa: number,
+    idsItens: string[],
+    status: 'pendente' | 'preparo' | 'pronto' | 'entregue'
+  ) => {
+    const eid = obterEmpresaId();
+    const mesa = mesas.find(m => m.numero === numeroMesa);
+    if (!mesa || !eid || idsItens.length === 0) return;
+
+    const idsSet = new Set(idsItens);
+    const novosItens = mesa.itens.map(i => (idsSet.has(i.id) ? { ...i, statusCozinha: status } : i));
+    setMesas(prev => prev.map(m => (m.numero === numeroMesa ? { ...m, itens: novosItens } : m)));
+
+    if (status === 'preparo') {
+      await supabase.from('mesas').update({ itens: novosItens }).eq('numero', numeroMesa).eq('empresa_id', eid);
+    } else {
+      let fallbackDireto = false;
+      for (const idItem of idsItens) {
+        const { error: rpcErr } = await supabase.rpc('atualizar_status_item_cozinha', {
+          p_numero_mesa: numeroMesa,
+          p_item_id: idItem,
+          p_novo_status: status
+        });
+        if (rpcErr) {
+          fallbackDireto = true;
+          break;
+        }
+      }
+      if (fallbackDireto) {
         await supabase.from('mesas').update({ itens: novosItens }).eq('numero', numeroMesa).eq('empresa_id', eid);
       }
     }
@@ -1682,17 +2035,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const produtosUnicosCart = Array.from(new Set(itens.map(i => i.produto.id)));
-    produtosUnicosCart.forEach(prodId => {
-      const novaQtdTotal = qtdNovaPorProduto.get(prodId) || 0;
-      const itensAntigosDesseProduto = mesa.itens.filter(i => i.produto.id === prodId);
-      const antigaQtdTotal = qtdAntigaPorProduto.get(prodId) || 0;
-      const itemInterface = itens.find(i => i.produto.id === prodId)!;
+    const chavesCart = Array.from(
+      new Set(itens.map(i => `${i.comandaId || COMANDA_ID_PADRAO}__${i.produto.id}`))
+    );
+    chavesCart.forEach(chave => {
+      const itensNovosChave = itens.filter(
+        i => `${i.comandaId || COMANDA_ID_PADRAO}__${i.produto.id}` === chave
+      );
+      const itemInterface = itensNovosChave[0];
+      const novaQtdTotal = itensNovosChave.reduce((acc, i) => acc + i.quantidade, 0);
+
+      const itensAntigosChave = mesa.itens.filter(
+        i => `${i.comandaId || COMANDA_ID_PADRAO}__${i.produto.id}` === chave
+      );
+      const antigaQtdTotal = itensAntigosChave.reduce((acc, i) => acc + i.quantidade, 0);
 
       if (novaQtdTotal > antigaQtdTotal) {
-        const antigosAtualizados = itensAntigosDesseProduto.map(antigo => ({
+        const antigosAtualizados = itensAntigosChave.map(antigo => ({
           ...antigo,
-          observacao: itemInterface.observacao
+          observacao: itemInterface.observacao,
+          comandaId: itemInterface.comandaId ?? antigo.comandaId,
+          numeroComanda: itemInterface.numeroComanda ?? antigo.numeroComanda,
+          nomeClienteComanda: itemInterface.nomeClienteComanda ?? antigo.nomeClienteComanda
         }));
         itensFinaisParaMesa.push(...antigosAtualizados);
         const diff = novaQtdTotal - antigaQtdTotal;
@@ -1704,14 +2068,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
           horaPedido: new Date().toISOString()
         });
       } else if (novaQtdTotal === antigaQtdTotal) {
-        const antigosAtualizados = itensAntigosDesseProduto.map(antigo => ({
+        const antigosAtualizados = itensAntigosChave.map(antigo => ({
           ...antigo,
-          observacao: itemInterface.observacao
+          observacao: itemInterface.observacao,
+          comandaId: itemInterface.comandaId ?? antigo.comandaId,
+          numeroComanda: itemInterface.numeroComanda ?? antigo.numeroComanda,
+          nomeClienteComanda: itemInterface.nomeClienteComanda ?? antigo.nomeClienteComanda
         }));
         itensFinaisParaMesa.push(...antigosAtualizados);
       } else {
         let toRemove = antigaQtdTotal - novaQtdTotal;
-        const sortedAntigos = [...itensAntigosDesseProduto].sort((a, b) => {
+        const sortedAntigos = [...itensAntigosChave].sort((a, b) => {
           if (a.statusCozinha === 'pendente' && b.statusCozinha !== 'pendente') return -1;
           if (a.statusCozinha !== 'pendente' && b.statusCozinha === 'pendente') return 1;
           return 0;
@@ -1719,9 +2086,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
         for (const oldItem of sortedAntigos) {
           if (toRemove <= 0) {
-            itensFinaisParaMesa.push({ ...oldItem, observacao: itemInterface.observacao });
+            itensFinaisParaMesa.push({
+              ...oldItem,
+              observacao: itemInterface.observacao,
+              comandaId: itemInterface.comandaId ?? oldItem.comandaId,
+              numeroComanda: itemInterface.numeroComanda ?? oldItem.numeroComanda,
+              nomeClienteComanda: itemInterface.nomeClienteComanda ?? oldItem.nomeClienteComanda
+            });
           } else if (oldItem.quantidade > toRemove) {
-            itensFinaisParaMesa.push({ ...oldItem, quantidade: oldItem.quantidade - toRemove, observacao: itemInterface.observacao });
+            itensFinaisParaMesa.push({
+              ...oldItem,
+              quantidade: oldItem.quantidade - toRemove,
+              observacao: itemInterface.observacao,
+              comandaId: itemInterface.comandaId ?? oldItem.comandaId,
+              numeroComanda: itemInterface.numeroComanda ?? oldItem.numeroComanda,
+              nomeClienteComanda: itemInterface.nomeClienteComanda ?? oldItem.nomeClienteComanda
+            });
             toRemove = 0;
           } else {
             toRemove -= oldItem.quantidade;
@@ -2230,7 +2610,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       adicionarMesa,
       editarMesa,
       removerMesa,
+      transferirMesa,
+      abrirComandaAvulsa,
+      verificarCartaoComandaDisponivelRealtime,
+      finalizarSubcomandaMesa,
       atualizarStatusCozinha,
+      atualizarStatusLoteCozinha,
       salvarComanda,
       finalizarMesa,
       cancelarVenda,

@@ -1,7 +1,7 @@
-// src/pages/AdminImpressora.tsx
+﻿// src/pages/AdminImpressora.tsx
 import { useState, useMemo } from 'react';
 import type { FormEvent } from 'react';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { Header } from '../components/Header';
 import { useAppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import {

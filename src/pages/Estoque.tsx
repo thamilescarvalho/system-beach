@@ -1,11 +1,11 @@
 // src/pages/Estoque.tsx
 import { useState, useMemo, useEffect } from 'react';
-import type { ElementType } from 'react';
 import { useAppContext } from '../context/AppContext';
 import { Header } from '../components/Header';
 import type { Produto, Categoria, MovimentacaoEstoque } from '../types';
 import imageCompression from 'browser-image-compression';
-import * as LucideIcons from 'lucide-react';
+import { MAPA_ICONES_CATEGORIA } from '../utils/iconesCategoria';
+import * as LucideIcons from '../utils/lucideIcons';
 import { ModalConfirmacao } from '../components/ModalConfirmacao';
 import { ModalNotaCompraEstoque } from '../components/financeiro/ModalNotaCompraEstoque';
 
@@ -140,8 +140,7 @@ export function Estoque() {
     const iconeNome = isIconName
       ? nomeCategoriaOuIcone
       : categorias.find(c => c.nome === nomeCategoriaOuIcone)?.icone || 'Package';
-    const IconeComponente =
-      ((LucideIcons as unknown) as Record<string, ElementType>)[iconeNome] || LucideIcons.Package;
+    const IconeComponente = MAPA_ICONES_CATEGORIA[iconeNome] || LucideIcons.Package;
     return <IconeComponente className={classesCss} size={tamanho} strokeWidth={1.9} />;
   };
 

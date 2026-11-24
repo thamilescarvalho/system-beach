@@ -1,8 +1,8 @@
-// src/pages/Admin.tsx
+﻿// src/pages/Admin.tsx
 import { useState, useEffect } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { Header } from '../components/Header';
 import { AvatarUsuario } from '../components/AvatarUsuario';
 import { ModalConfirmacao } from '../components/ModalConfirmacao';

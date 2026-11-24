@@ -1,6 +1,6 @@
-// src/components/ModalConfirmacao.tsx
+﻿// src/components/ModalConfirmacao.tsx
 import React from 'react';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 
 export type TipoModalConfirmacao = 'perigo' | 'aviso' | 'primario';
 

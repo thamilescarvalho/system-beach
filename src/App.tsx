@@ -1,5 +1,5 @@
 // src/App.tsx
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
@@ -8,6 +8,10 @@ import { AppProvider } from './context/AppProvider';
 import { useAppContext } from './context/AppContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ConexaoStatus } from './components/ConexaoStatus';
+import {
+  EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO,
+  obterConsentimentoCookies
+} from './utils/consentimentoCookies';
 
 // Páginas carregadas sob demanda (Code Splitting para internet móvel/oscilante)
 const LandingPage = lazy(() => import('./pages/LandingPage').then(m => ({ default: m.LandingPage })));
@@ -33,7 +37,7 @@ const MeuPerfil = lazy(() => import('./pages/MeuPerfil').then(m => ({ default: m
 function CarregandoTela() {
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-      <div className="w-9 h-9 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin" />
+      <div className="w-9 h-9 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
     </div>
   );
 }
@@ -54,7 +58,7 @@ function SuperAdminRoute({ children }: { children: ReactNode }) {
   if (contexto.carregandoContexto) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-10 h-10 border-4 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
+        <div className="w-10 h-10 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
       </div>
     );
   }
@@ -72,7 +76,7 @@ function AuthRoute({ children }: { children: ReactNode }) {
   if (contexto.carregandoContexto) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-10 h-10 border-4 border-slate-200 border-t-rose-500 rounded-full animate-spin" />
+        <div className="w-10 h-10 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
       </div>
     );
   }
@@ -128,6 +132,23 @@ function RootRoute() {
 }
 
 export function App() {
+  const [analyticsPermitido, setAnalyticsPermitido] = useState<boolean>(
+    () => Boolean(obterConsentimentoCookies()?.analiticos)
+  );
+
+  useEffect(() => {
+    const atualizarAnalytics = () => {
+      setAnalyticsPermitido(Boolean(obterConsentimentoCookies()?.analiticos));
+    };
+
+    window.addEventListener(EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO, atualizarAnalytics);
+    window.addEventListener('storage', atualizarAnalytics);
+    return () => {
+      window.removeEventListener(EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO, atualizarAnalytics);
+      window.removeEventListener('storage', atualizarAnalytics);
+    };
+  }, []);
+
   return (
     <AppProvider>
       <ConexaoStatus />
@@ -193,7 +214,7 @@ export function App() {
           </Routes>
         </Suspense>
       </BrowserRouter>
-      <Analytics />
+      {analyticsPermitido && <Analytics />}
     </AppProvider>
   );
 }

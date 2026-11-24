@@ -1,6 +1,8 @@
-import { useState, useEffect, useRef, type MouseEvent } from 'react';
+﻿import { useState, useEffect, useRef, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
+import { BannerCookies } from '../components/BannerCookies';
+import { solicitarAberturaPreferenciasCookies } from '../utils/consentimentoCookies';
 
 const BEACH_SCENES = [
   {
@@ -3743,6 +3745,16 @@ export function LandingPage() {
                   </button>
                 </li>
                 <li className="text-emerald-100/75">🛡️ Proteção LGPD</li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={solicitarAberturaPreferenciasCookies}
+                    className="hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer text-left"
+                  >
+                    <LucideIcons.Cookie className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                    <span>Preferências de Cookies</span>
+                  </button>
+                </li>
               </ul>
 
               {certificadosAbertos && (
@@ -3828,6 +3840,8 @@ export function LandingPage() {
 
 
       </footer>
+
+      <BannerCookies origem="landing" />
 
       {/* BOTÃO DO WHATSAPP */}
       <a

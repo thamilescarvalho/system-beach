@@ -1,17 +1,18 @@
-// src/pages/AdminAssinaturaRenovar.tsx
+﻿// src/pages/AdminAssinaturaRenovar.tsx
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { Header } from '../components/Header';
 import { useAppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import {
   obterConfiguracaoGlobalLocal,
   carregarConfiguracaoGlobalSaaS,
+  calcularCiclosAssinaturaParaEmpresa,
   gerarPagamentoPixMercadoPago,
   consultarStatusPagamentoMercadoPago,
   criarCheckoutMercadoPago,
+  EVENTO_CONFIG_SAAS_ATUALIZADA,
   type ConfiguracaoGlobalSaaS,
   type IdCicloCobranca,
-  type CicloAssinaturaConfig,
   type DadosPixMercadoPago
 } from '../utils/configuracoesSaaS';
 import {
@@ -62,13 +63,22 @@ export function AdminAssinaturaRenovar() {
 
   useEffect(() => {
     let ativo = true;
-    carregarConfiguracaoGlobalSaaS().then((remoto) => {
-      if (ativo) {
-        setConfigSaaS(remoto);
-      }
-    });
+    const sincronizarConfig = () => {
+      carregarConfiguracaoGlobalSaaS().then((remoto) => {
+        if (ativo) {
+          setConfigSaaS(remoto);
+        }
+      });
+    };
+
+    sincronizarConfig();
+    window.addEventListener(EVENTO_CONFIG_SAAS_ATUALIZADA, sincronizarConfig);
+    window.addEventListener('focus', sincronizarConfig);
+
     return () => {
       ativo = false;
+      window.removeEventListener(EVENTO_CONFIG_SAAS_ATUALIZADA, sincronizarConfig);
+      window.removeEventListener('focus', sincronizarConfig);
     };
   }, []);
 
@@ -108,53 +118,12 @@ export function AdminAssinaturaRenovar() {
     };
   }, [dadosEmpresa]);
 
-  // Cálculo dos ciclos respeitando eventual valor personalizado definido para este estabelecimento
-  const valorMensalPadraoGlobal = configSaaS.ciclos.mensal.valorMensalEquivalente || 149.9;
-  const valorMensalEmpresa = dadosEmpresa?.valor_mensalidade;
-  const possuiValorPersonalizado =
-    typeof valorMensalEmpresa === 'number' &&
-    valorMensalEmpresa > 0 &&
-    Math.abs(valorMensalEmpresa - valorMensalPadraoGlobal) > 0.01;
-
-  const listaCiclosCalculados: CicloAssinaturaConfig[] = useMemo(() => {
-    const ciclosBase = ORDEM_CICLOS.map((id) => configSaaS.ciclos[id]).filter((c) => c.ativo);
-    const lista = ciclosBase.length > 0 ? ciclosBase : [configSaaS.ciclos.mensal];
-
-    if (!possuiValorPersonalizado || !valorMensalEmpresa) {
-      return lista;
-    }
-
-    const cicloPreferencial =
-      (dadosEmpresa?.ciclo_cobranca as IdCicloCobranca | undefined) || 'mensal';
-
-    return lista.map((ciclo) => {
-      if (ciclo.id === cicloPreferencial) {
-        const totalPersonalizado = Number((valorMensalEmpresa * ciclo.meses).toFixed(2));
-        return {
-          ...ciclo,
-          valorMensalEquivalente: Number(valorMensalEmpresa.toFixed(2)),
-          valorTotalCiclo: totalPersonalizado,
-          periodicidadeLabel:
-            ciclo.meses === 1
-              ? 'Valor exclusivo do seu estabelecimento'
-              : `Total de R$ ${totalPersonalizado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} a cada ${ciclo.meses} meses`
-        };
-      }
-
-      const fatorDesconto = 1 - (ciclo.descontoPercentual || 0) / 100;
-      const mensalProp = Number((valorMensalEmpresa * fatorDesconto).toFixed(2));
-      const totalProp = Number((mensalProp * ciclo.meses).toFixed(2));
-      return {
-        ...ciclo,
-        valorMensalEquivalente: mensalProp,
-        valorTotalCiclo: totalProp,
-        periodicidadeLabel:
-          ciclo.meses === 1
-            ? 'Cobrança mensal sem fidelidade'
-            : `Total de R$ ${totalProp.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} a cada ${ciclo.meses} meses`
-      };
-    });
-  }, [configSaaS.ciclos, dadosEmpresa?.ciclo_cobranca, possuiValorPersonalizado, valorMensalEmpresa]);
+  // Motor único de precificação: utiliza sempre os preços globais configurados pelo Super Admin,
+  // exceto quando há condição personalizada ativa para um estabelecimento já contratado
+  const { listaCiclos: listaCiclosCalculados } = useMemo(
+    () => calcularCiclosAssinaturaParaEmpresa(configSaaS, dadosEmpresa),
+    [configSaaS, dadosEmpresa]
+  );
 
   const cicloSelecionado =
     listaCiclosCalculados.find((c) => c.id === cicloSelecionadoId) || listaCiclosCalculados[0];

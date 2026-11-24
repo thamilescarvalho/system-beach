@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { useAppContext } from '../context/AppContext';
 import { Header } from '../components/Header';
 import { Card5D } from '../components/financeiro/Card5D';

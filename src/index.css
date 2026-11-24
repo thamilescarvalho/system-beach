@@ -3,6 +3,8 @@
 
 @theme {
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --ease-spring: cubic-bezier(0.2, 0.95, 0.3, 1);
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* ==============================================================================
@@ -131,4 +133,106 @@ html {
     #000 93%,
     transparent 100%
   );
+}
+
+/* ==============================================================================
+   ANIMAÇÃO 5D WIREFRAME VERDE EM MOVIMENTO SUAVE (GPU-ACCELERATED, ZERO PESO)
+   ============================================================================== */
+@keyframes wireframe-float-5d {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(-1.5%, -1.2%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+}
+
+@keyframes wireframe-wave-5d {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.03);
+  }
+  50% {
+    transform: translate3d(1.4%, 1%, 0) scale(1.07);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.03);
+  }
+}
+
+.animate-wireframe-5d {
+  animation: wireframe-float-5d 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-wireframe-wave-5d {
+  animation: wireframe-wave-5d 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes wireframe-coco-5d {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(-10px, -14px, 0) rotate(9deg) scale(1.03);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes wireframe-guardasol-5d {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(-3deg) scale(1);
+  }
+  50% {
+    transform: translate3d(10px, -16px, 0) rotate(4deg) scale(1.04);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-3deg) scale(1);
+  }
+}
+
+@keyframes wireframe-onda-5d {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-2.5%, 6px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-wireframe-coco-5d {
+  animation: wireframe-coco-5d 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-wireframe-guardasol-5d {
+  animation: wireframe-guardasol-5d 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-wireframe-onda-5d {
+  animation: wireframe-onda-5d 26s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Respeito nativo a preferência de movimento reduzido (Acessibilidade WCAG) */
+@media (prefers-reduced-motion: reduce) {
+  .dock-motion,
+  .dock-motion *,
+  .animate-wireframe-5d,
+  .animate-wireframe-wave-5d,
+  .animate-wireframe-coco-5d,
+  .animate-wireframe-guardasol-5d,
+  .animate-wireframe-onda-5d {
+    transition-duration: 120ms !important;
+    animation: none !important;
+  }
 }

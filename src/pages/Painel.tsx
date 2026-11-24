@@ -1,11 +1,12 @@
-// src/pages/Painel.tsx
+﻿// src/pages/Painel.tsx
 import { useState, useContext, useEffect, useRef } from 'react';
 import { AppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import { Header } from '../components/Header';
 import { obterDataLocalYYYYMMDD } from '../components/financeiro/financeiroUtils';
 import { imprimirCupomTermico } from '../utils/impressoraTermica';
+import { extrairInfoComandaCliente, formatarIdentificacaoLocal } from '../utils/comandasUtils';
 import type { VendaFechada, PagamentoGarcom } from '../types';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 
 export function Painel() {
   const contexto = useContext(AppContext);
@@ -132,13 +133,16 @@ export function Painel() {
     const somaBruta = subtotalItens + taxaGuardaSol;
     const descontoCalculado = somaBruta > venda.total ? somaBruta - venda.total : 0;
 
+    const infoComandaVenda = extrairInfoComandaCliente(venda.nomeCliente);
+
     await imprimirCupomTermico({
       nomeEstabelecimento:
         dadosEmpresa?.nome_exibicao || dadosEmpresa?.nome_fantasia || NOME_PADRAO_SISTEMA,
       documentoEstabelecimento: dadosEmpresa?.documento || undefined,
       telefoneEstabelecimento: dadosEmpresa?.telefone || undefined,
       numeroMesa: venda.numeroMesa,
-      nomeCliente: venda.nomeCliente || 'Consumidor',
+      numeroComanda: infoComandaVenda.numeroComanda,
+      nomeCliente: infoComandaVenda.nomeClienteLimpo || 'Consumidor',
       garcomNome: venda.garcomNome || garcomLogado?.nome || 'Equipe',
       itens: itensNormais.length > 0 ? itensNormais : venda.itens,
       subtotal: subtotalItens,
@@ -479,21 +483,21 @@ export function Painel() {
               {vendasFiltradas.length === 0 ? (
                 <div className="py-12 px-4 rounded-4xl bg-white/80 border border-dashed border-slate-200 flex flex-col items-center justify-center text-center">
                   <div className="w-10 h-10 bg-slate-100 border border-slate-200/70 rounded-full flex items-center justify-center mb-2.5 text-slate-400">
-                    <LucideIcons.Receipt size={18} strokeWidth={1.8} />
+                    <LucideIcons.Receipt size={18} strokeWidth={1.2} />
                   </div>
-                  <p className="text-sm font-medium text-slate-700">
-                    {pesquisa ? 'Nenhuma comanda encontrada' : 'Nenhuma venda registrada no período'}
+                  <p className="text-[12px] font-sans text-slate-500">
+                    {pesquisa ? 'Nenhuma comanda encontrada' : 'Nenhuma venda registrada'}
                   </p>
                   <p className="text-xs text-slate-400 max-w-xs mt-0.5">
                     {pesquisa
                       ? 'Tente buscar por outro número de mesa ou cliente.'
-                      : 'Toque em outra data acima ou aguarde o fechamento de novas comandas.'}
+                      : ''}
                   </p>
                 </div>
               ) : (
                 vendasFiltradas.map((venda) => {
                   const isCancelada = venda.status === 'cancelada';
-                  const numeroFormatado = String(venda.numeroMesa).padStart(2, '0');
+                  const infoLocalVenda = formatarIdentificacaoLocal(venda.numeroMesa);
                   const metodosLista = (venda.pagamentos || []).map((p) => p.metodo);
                   const metodosUnicos = Array.from(new Set(metodosLista));
 
@@ -509,15 +513,17 @@ export function Painel() {
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        {/* Bolinha com número da mesa */}
+                        {/* Bolinha com número da mesa / comanda */}
                         <span
-                          className={`w-9 h-9 rounded-full text-xs font-sans flex items-center justify-center shrink-0 tabular-nums shadow-2xs ${
+                          className={`min-w-9 h-9 px-2 rounded-full text-xs font-sans flex items-center justify-center shrink-0 tabular-nums shadow-2xs ${
                             isCancelada
                               ? 'bg-rose-100 text-rose-600 border border-rose-200'
-                              : 'bg-slate-500 text-white'
+                              : infoLocalVenda.isAvulsa
+                                ? 'bg-emerald-700 text-white'
+                                : 'bg-slate-500 text-white'
                           }`}
                         >
-                          {numeroFormatado}
+                          {infoLocalVenda.sigla}
                         </span>
 
                         <div className="min-w-0">
@@ -526,7 +532,7 @@ export function Painel() {
                               isCancelada ? 'text-slate-400 line-through' : 'text-slate-800'
                             }`}
                           >
-                            {venda.nomeCliente?.trim() || `Mesa ${numeroFormatado}`}
+                            {venda.nomeCliente?.trim() || infoLocalVenda.rotulo}
                           </p>
                           <p className="text-[11px] text-slate-400 truncate flex items-center gap-1.5">
                             <span>
@@ -913,34 +919,48 @@ export function Painel() {
                   </div>
                 )}
 
-                {/* Identificação da Mesa, Cliente e Atendimento */}
-                <div className="space-y-1 text-[11px] pb-2.5 border-b border-dashed border-slate-300">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">MESA / GUARDA-SOL:</span>
-                    <span className="font-bold text-slate-900">
-                      #{String(vendaSelecionada.numeroMesa).padStart(2, '0')}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">CLIENTE:</span>
-                    <span className="font-medium text-slate-800 truncate max-w-44">
-                      {(vendaSelecionada.nomeCliente || 'Consumidor').toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">ATENDENTE:</span>
-                    <span className="text-slate-800 truncate max-w-44">
-                      {(vendaSelecionada.garcomNome || 'Equipe').toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">DATA / HORA:</span>
-                    <span className="text-slate-800">
-                      {formatarDataBR(vendaSelecionada.dataFechamento)} às{' '}
-                      {formatarHora(vendaSelecionada.dataFechamento)}
-                    </span>
-                  </div>
-                </div>
+                {/* Identificação da Mesa, Comanda, Cliente e Atendimento */}
+                {(() => {
+                  const infoLocalCupom = formatarIdentificacaoLocal(vendaSelecionada.numeroMesa);
+                  const infoComandaCupom = extrairInfoComandaCliente(vendaSelecionada.nomeCliente);
+                  return (
+                    <div className="space-y-1 text-[11px] pb-2.5 border-b border-dashed border-slate-300">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">MESA / GUARDA-SOL:</span>
+                        <span className="font-bold text-slate-900">
+                          {infoLocalCupom.rotulo}
+                        </span>
+                      </div>
+                      {infoComandaCupom.numeroComanda && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">COMANDA:</span>
+                          <span className="font-bold text-slate-900 tabular-nums">
+                            #{infoComandaCupom.numeroComanda}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">CLIENTE:</span>
+                        <span className="font-medium text-slate-800 truncate max-w-44">
+                          {(infoComandaCupom.nomeClienteLimpo || 'Consumidor').toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">ATENDENTE:</span>
+                        <span className="text-slate-800 truncate max-w-44">
+                          {(vendaSelecionada.garcomNome || 'Equipe').toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">DATA / HORA:</span>
+                        <span className="text-slate-800">
+                          {formatarDataBR(vendaSelecionada.dataFechamento)} às{' '}
+                          {formatarHora(vendaSelecionada.dataFechamento)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Cabeçalho da Tabela de Itens */}
                 <div className="space-y-2 pb-2.5 border-b border-dashed border-slate-300">

@@ -1,11 +1,11 @@
-// src/pages/AdminUsuarios.tsx
+﻿// src/pages/AdminUsuarios.tsx
 import { useState, useEffect } from 'react';
 import { useAppContext } from '../context/AppContext';
 import { Header } from '../components/Header';
 import { AvatarUsuario } from '../components/AvatarUsuario';
 import { supabase } from '../lib/supabase';
 import type { Garcom } from '../types';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { ModalConfirmacao } from '../components/ModalConfirmacao';
 import { obterUrlBaseSistema } from '../utils/configuracoesSaaS';
 

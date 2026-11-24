@@ -63,19 +63,26 @@ serve(async (req: Request) => {
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
     const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 
+    const tokenJwt = authHeader.replace(/^Bearer\s+/i, '').trim()
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey)
+
     const supabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } }
     })
 
-    const { data: { user }, error: userError } = await supabaseClient.auth.getUser()
+    let { data: { user }, error: userError } = await supabaseAdmin.auth.getUser(tokenJwt)
+    if (userError || !user) {
+      const fallbackUser = await supabaseClient.auth.getUser(tokenJwt)
+      user = fallbackUser.data.user
+      userError = fallbackUser.error
+    }
+
     if (userError || !user) {
       return new Response(
         JSON.stringify({ error: 'Sessão inválida ou expirada.' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 401 }
       )
     }
-
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey)
 
     const { data: perfil } = await supabaseAdmin
       .from('usuarios')

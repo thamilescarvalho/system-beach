@@ -1,6 +1,6 @@
-// src/components/VitrineSistemaDesktop.tsx
+﻿// src/components/VitrineSistemaDesktop.tsx
 import { useState, useEffect } from 'react';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 
 export function VitrineSistemaDesktop() {
   const [slideAtivo, setSlideAtivo] = useState<number>(0);

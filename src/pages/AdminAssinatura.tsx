@@ -1,12 +1,14 @@
-// src/pages/AdminAssinatura.tsx
+﻿// src/pages/AdminAssinatura.tsx
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { Header } from '../components/Header';
 import { useAppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import {
   obterConfiguracaoGlobalLocal,
   carregarConfiguracaoGlobalSaaS,
+  calcularCiclosAssinaturaParaEmpresa,
+  EVENTO_CONFIG_SAAS_ATUALIZADA,
   type ConfiguracaoGlobalSaaS
 } from '../utils/configuracoesSaaS';
 
@@ -20,17 +22,27 @@ export function AdminAssinatura() {
 
   useEffect(() => {
     let ativo = true;
-    carregarConfiguracaoGlobalSaaS().then((remoto) => {
-      if (ativo) {
-        setConfigSaaS(remoto);
-      }
-    });
+    const sincronizar = () => {
+      carregarConfiguracaoGlobalSaaS().then((remoto) => {
+        if (ativo) {
+          setConfigSaaS(remoto);
+        }
+      });
+    };
+
+    sincronizar();
+    window.addEventListener(EVENTO_CONFIG_SAAS_ATUALIZADA, sincronizar);
+
     return () => {
       ativo = false;
+      window.removeEventListener(EVENTO_CONFIG_SAAS_ATUALIZADA, sincronizar);
     };
   }, []);
 
-  const valorMensalPadraoGlobal = configSaaS.ciclos.mensal.valorMensalEquivalente || 149.9;
+  const { valorMensalReferencia } = useMemo(
+    () => calcularCiclosAssinaturaParaEmpresa(configSaaS, dadosEmpresa),
+    [configSaaS, dadosEmpresa]
+  );
 
   // Cálculo de dias restantes e status da assinatura atual
   const infoVencimento = useMemo(() => {
@@ -135,7 +147,7 @@ export function AdminAssinatura() {
                     <span className="text-xs text-slate-400 block">Mensalidade atual</span>
                     <div className="flex items-baseline sm:justify-end gap-1">
                       <span className="text-2xl font-semibold text-slate-900 tabular-nums">
-                        {formatarMoeda(Number(dadosEmpresa?.valor_mensalidade ?? valorMensalPadraoGlobal))}
+                        {formatarMoeda(valorMensalReferencia)}
                       </span>
                       <span className="text-xs text-slate-400">/mês</span>
                     </div>

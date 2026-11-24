@@ -27,6 +27,16 @@ export interface ItemComanda {
   observacao?: string;
   statusCozinha?: 'pendente' | 'preparo' | 'pronto' | 'entregue';
   horaPedido?: string;
+  comandaId?: string;
+  numeroComanda?: string;
+  nomeClienteComanda?: string;
+}
+
+export interface SubComandaMesa {
+  id: string;
+  numeroComanda: string;
+  nomeCliente: string;
+  criadoEm: string;
 }
 
 export interface Mesa {

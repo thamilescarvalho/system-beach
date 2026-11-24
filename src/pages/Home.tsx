@@ -1,10 +1,13 @@
-// src/pages/Home.tsx
+﻿// src/pages/Home.tsx
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { Header } from '../components/Header';
 import { AvatarUsuario } from '../components/AvatarUsuario';
+import { BannerCookies } from '../components/BannerCookies';
+import { formatarIdentificacaoLocal } from '../utils/comandasUtils';
 import { useAppContext } from '../context/AppContext';
+import { solicitarAberturaPreferenciasCookies } from '../utils/consentimentoCookies';
 
 interface PedidoProntoResumo {
   numeroMesa: number;
@@ -314,10 +317,10 @@ export function Home() {
                             className="pointer-events-none absolute inset-x-3 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent"
                           />
 
-                          {/* Topo do quadrado: Número da mesa + indicador */}
+                          {/* Topo do quadrado: Número da mesa/comanda + indicador */}
                           <div className="flex items-center justify-between gap-1 w-full">
-                            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-2xl bg-slate-100 border border-slate-200/80 shadow-2xs flex items-center justify-center text-xs sm:text-[13px] font-semibold text-slate-700 tabular-nums group-hover:bg-emerald-900 group-hover:text-white group-hover:border-emerald-800 transition-colors duration-200 shrink-0">
-                              {String(mesa.numero).padStart(2, '0')}
+                            <span className="min-w-7 h-7 sm:min-w-8 sm:h-8 px-1.5 rounded-2xl bg-slate-100 border border-slate-200/80 shadow-2xs flex items-center justify-center text-[11px] sm:text-xs font-semibold text-slate-700 tabular-nums group-hover:bg-emerald-900 group-hover:text-white group-hover:border-emerald-800 transition-colors duration-200 shrink-0">
+                              {formatarIdentificacaoLocal(mesa.numero).sigla}
                             </span>
 
                             {qtdProntos > 0 ? (
@@ -367,6 +370,14 @@ export function Home() {
           <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-widest text-slate-600">
             <LucideIcons.ShieldCheck size={13} className="text-emerald-500" strokeWidth={2.2} />
             <span>Ambiente Seguro</span>
+            <span aria-hidden="true" className="text-slate-300">•</span>
+            <button
+              type="button"
+              onClick={solicitarAberturaPreferenciasCookies}
+              className="hover:text-emerald-700 underline underline-offset-2 decoration-slate-300 transition-colors cursor-pointer"
+            >
+              Cookies
+            </button>
           </div>
           <div className="flex flex-col items-center text-[9px] font-normal uppercase tracking-widest text-slate-400 text-center gap-0.5">
             <span className="flex items-center gap-1">
@@ -378,6 +389,8 @@ export function Home() {
           </div>
         </div>
       </footer>
+
+      <BannerCookies origem="home" />
     </div>
   );
 }

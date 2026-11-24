@@ -1,7 +1,7 @@
-// src/pages/SuperAdminDashboard.tsx
+﻿// src/pages/SuperAdminDashboard.tsx
 import { useState, useEffect, useContext, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as LucideIcons from 'lucide-react';
+import * as LucideIcons from '../utils/lucideIcons';
 import { AppContext } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import type { Garcom } from '../types';
@@ -320,6 +320,37 @@ export function SuperAdminDashboard() {
   const cargoLogado = contexto?.garcomLogado?.cargo;
   const empresaIdLogado = contexto?.garcomLogado?.empresaId;
 
+  const normalizarEmpresasSemTrialAutomatico = useCallback(
+    (lista: (EmpresaMaster & { total_usuarios?: number })[]) => {
+      const idsParaCorrigirNoBanco: string[] = [];
+      const listaNormalizada = lista.map((emp) => {
+        const valorMensal = Number(emp.valor_mensalidade ?? 149.9);
+        if (emp.status_assinatura === 'degustacao' && valorMensal > 0) {
+          idsParaCorrigirNoBanco.push(emp.id);
+          return {
+            ...emp,
+            status_assinatura: 'pendente',
+            data_vencimento: null
+          };
+        }
+        return emp;
+      });
+
+      if (idsParaCorrigirNoBanco.length > 0) {
+        void supabase
+          .from('empresas')
+          .update({
+            status_assinatura: 'pendente',
+            data_vencimento: null
+          })
+          .in('id', idsParaCorrigirNoBanco);
+      }
+
+      return listaNormalizada;
+    },
+    []
+  );
+
   const carregarEmpresas = useCallback(async () => {
     try {
       // 1. Tenta a RPC Enterprise 'super_admin_listar_estabelecimentos' (SECURITY DEFINER)
@@ -327,7 +358,9 @@ export function SuperAdminDashboard() {
       const { data: rpcEmpresas, error: rpcError } = await supabase.rpc('super_admin_listar_estabelecimentos');
 
       if (!rpcError && Array.isArray(rpcEmpresas)) {
-        const listaEmpresas = rpcEmpresas as (EmpresaMaster & { total_usuarios?: number })[];
+        const listaEmpresas = normalizarEmpresasSemTrialAutomatico(
+          rpcEmpresas as (EmpresaMaster & { total_usuarios?: number })[]
+        );
         const mapaContagem: Record<string, number> = {};
         const idsSuper = new Set<string>();
 
@@ -374,7 +407,9 @@ export function SuperAdminDashboard() {
 
       if (resEmpresas.error) throw resEmpresas.error;
 
-      const listaEmpresas = (resEmpresas.data as EmpresaMaster[] | null) || [];
+      const listaEmpresas = normalizarEmpresasSemTrialAutomatico(
+        (resEmpresas.data as EmpresaMaster[] | null) || []
+      );
       const listaUsuarios = (resUsuarios.data as DBUsuario[] | null) || [];
 
       const idsSuper = new Set<string>();
@@ -400,7 +435,7 @@ export function SuperAdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [cargoLogado, empresaIdLogado, mostrarToast]);
+  }, [cargoLogado, empresaIdLogado, mostrarToast, normalizarEmpresasSemTrialAutomatico]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -510,26 +545,34 @@ export function SuperAdminDashboard() {
         return;
       }
 
-      await supabase.functions
-        .invoke('admin-auth', {
-          body: { action: 'deleteWorkspace', empresaId: empresa.id }
-        })
-        .catch(() => null);
+      // 1. Tenta exclusão atômica via RPC no PostgreSQL (limpa também auth.users e auth.identities)
+      const { data: rpcDelData, error: rpcDelErr } = await supabase.rpc(
+        'super_admin_excluir_estabelecimento',
+        { p_empresa_id: empresa.id }
+      );
 
-      // Limpeza segura em cascata das tabelas filhas antes de remover o estabelecimento
-      await Promise.allSettled([
-        supabase.from('mesas').delete().eq('empresa_id', empresa.id),
-        supabase.from('produtos').delete().eq('empresa_id', empresa.id),
-        supabase.from('categorias').delete().eq('empresa_id', empresa.id),
-        supabase.from('historico_estoque').delete().eq('empresa_id', empresa.id),
-        supabase.from('pagamentos_garcons').delete().eq('empresa_id', empresa.id),
-        supabase.from('faturas_assinatura').delete().eq('empresa_id', empresa.id),
-        supabase.from('vendas').delete().eq('empresa_id', empresa.id)
-      ]);
+      if (rpcDelErr || !rpcDelData) {
+        await supabase.functions
+          .invoke('admin-auth', {
+            body: { action: 'deleteWorkspace', empresaId: empresa.id }
+          })
+          .catch(() => null);
 
-      await supabase.from('usuarios').delete().eq('empresa_id', empresa.id);
-      const { error } = await supabase.from('empresas').delete().eq('id', empresa.id);
-      if (error) throw error;
+        // Limpeza segura em cascata das tabelas filhas antes de remover o estabelecimento
+        await Promise.allSettled([
+          supabase.from('mesas').delete().eq('empresa_id', empresa.id),
+          supabase.from('produtos').delete().eq('empresa_id', empresa.id),
+          supabase.from('categorias').delete().eq('empresa_id', empresa.id),
+          supabase.from('historico_estoque').delete().eq('empresa_id', empresa.id),
+          supabase.from('pagamentos_garcons').delete().eq('empresa_id', empresa.id),
+          supabase.from('faturas_assinatura').delete().eq('empresa_id', empresa.id),
+          supabase.from('vendas').delete().eq('empresa_id', empresa.id)
+        ]);
+
+        await supabase.from('usuarios').delete().eq('empresa_id', empresa.id);
+        const { error } = await supabase.from('empresas').delete().eq('id', empresa.id);
+        if (error) throw error;
+      }
 
       setEmpresas((prev) => prev.filter((e) => e.id !== empresa.id));
       if (empresaSelecionada?.id === empresa.id) setEmpresaSelecionada(null);
@@ -1087,10 +1130,21 @@ export function SuperAdminDashboard() {
     setSalvandoConfig(true);
     try {
       const resultado = await salvarConfiguracaoGlobalSaaS(configSaaS);
+      const novoValorMensalPadrao = Number(configSaaS.ciclos.mensal.valorMensalEquivalente || 40);
+
+      // Atualiza imediatamente em tela os estabelecimentos que ainda estão em fase de contratação ('pendente')
+      setEmpresas((prev) =>
+        prev.map((emp) =>
+          emp.status_assinatura === 'pendente' || !emp.data_vencimento
+            ? { ...emp, valor_mensalidade: novoValorMensalPadrao }
+            : emp
+        )
+      );
+
       if (resultado.salvoNaNuvem) {
-        mostrarToast('Planos, preços e configurações sincronizados no banco e no sistema!', 'sucesso');
+        mostrarToast('Planos, preços e configurações sincronizados no banco e aplicados para contratação!', 'sucesso');
       } else {
-        mostrarToast('Configurações salvas e aplicadas imediatamente neste navegador!', 'sucesso');
+        mostrarToast('Configurações salvas e aplicadas imediatamente!', 'sucesso');
       }
     } catch {
       mostrarToast('Erro ao salvar configurações.', 'erro');
@@ -1107,14 +1161,48 @@ export function SuperAdminDashboard() {
     setConfigSaaS((prev) => {
       const cicloAtual = prev.ciclos[cicloId];
       const atualizado = { ...cicloAtual, [campo]: valor };
+      const valorMensalBase =
+        cicloId === 'mensal' && campo === 'valorMensalEquivalente' && typeof valor === 'number'
+          ? valor
+          : prev.ciclos.mensal.valorMensalEquivalente;
 
-      // Se alterou o valor mensal equivalente, recalcula automaticamente o valor total do ciclo
+      // Se alterou o valor mensal equivalente, recalcula automaticamente o valor total do ciclo e o % de desconto
       if (campo === 'valorMensalEquivalente' && typeof valor === 'number') {
         atualizado.valorTotalCiclo = Number((valor * cicloAtual.meses).toFixed(2));
+        if (cicloId !== 'mensal' && valorMensalBase > 0) {
+          atualizado.descontoPercentual = Math.max(
+            0,
+            Math.min(95, Math.round((1 - valor / valorMensalBase) * 100))
+          );
+        }
       }
-      // Se alterou o valor total do ciclo, recalcula automaticamente o valor mensal equivalente
+
+      // Se alterou o valor total do ciclo, recalcula automaticamente o valor mensal equivalente e o % de desconto
       if (campo === 'valorTotalCiclo' && typeof valor === 'number' && cicloAtual.meses > 0) {
         atualizado.valorMensalEquivalente = Number((valor / cicloAtual.meses).toFixed(2));
+        if (cicloId !== 'mensal' && valorMensalBase > 0) {
+          atualizado.descontoPercentual = Math.max(
+            0,
+            Math.min(95, Math.round((1 - atualizado.valorMensalEquivalente / valorMensalBase) * 100))
+          );
+        }
+      }
+
+      // Se alterou o desconto percentual em ciclo multi-mês, recalcula o valor mensal equivalente e o total
+      if (
+        campo === 'descontoPercentual' &&
+        typeof valor === 'number' &&
+        cicloId !== 'mensal' &&
+        valorMensalBase > 0
+      ) {
+        const descLimpo = Math.max(0, Math.min(95, valor));
+        atualizado.descontoPercentual = descLimpo;
+        atualizado.valorMensalEquivalente = Number(
+          (valorMensalBase * (1 - descLimpo / 100)).toFixed(2)
+        );
+        atualizado.valorTotalCiclo = Number(
+          (atualizado.valorMensalEquivalente * cicloAtual.meses).toFixed(2)
+        );
       }
 
       return {
@@ -3615,7 +3703,14 @@ export function SuperAdminDashboard() {
                         onChange={(e) => {
                           const novoSt = e.target.value;
                           setEditStatus(novoSt);
-                          if (novoSt === 'degustacao') setEditMensalidade(0);
+                          if (novoSt === 'degustacao') {
+                            setEditMensalidade(0);
+                            if (!editVencimento) {
+                              const dataTrial = new Date();
+                              dataTrial.setDate(dataTrial.getDate() + 7);
+                              setEditVencimento(dataTrial.toISOString().split('T')[0]);
+                            }
+                          }
                         }}
                         className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:bg-white focus:border-slate-400 focus:ring-4 focus:ring-slate-100 outline-none transition-all cursor-pointer"
                       >
