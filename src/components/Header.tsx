@@ -6,6 +6,7 @@ import { BannerDegustacao } from './BannerDegustacao';
 import { AvatarUsuario } from './AvatarUsuario';
 import { NavegacaoSistema, type NavItemConfig } from './NavegacaoSistema';
 import { formatarIdentificacaoLocal } from '../utils/comandasUtils';
+import { podeAcessarMesa, temAlgumaPermissaoGestao, temPermissaoModulo } from '../utils/permissoes';
 import * as LucideIcons from '../utils/lucideIcons';
 
 type CategoriaAlerta = 'bar' | 'financeiro' | 'estoque';
@@ -62,6 +63,13 @@ export function Header() {
   }, [nomeExibicaoEmpresa]);
 
   const isAdmin = garcom?.cargo === 'admin' || garcom?.cargo === 'super_admin';
+  const podeMesas = temPermissaoModulo(garcom, 'mesas');
+  const podeCozinha = temPermissaoModulo(garcom, 'cozinha');
+  const podeCaixa = temPermissaoModulo(garcom, 'caixa');
+  const podeEstoque = isAdmin || temPermissaoModulo(garcom, 'estoque');
+  const podeFinanceiro =
+    Boolean(contexto?.moduloContratado('financeiro')) && (isAdmin || temPermissaoModulo(garcom, 'financeiro'));
+  const podeGestao = isAdmin || temAlgumaPermissaoGestao(garcom);
 
   // Motor de Alertas
   const alertasSistema = useMemo<AlertaSistema[]>(() => {
@@ -120,42 +128,48 @@ export function Header() {
       valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
     // 1. PEDIDOS PRONTOS NO BAR
-    contexto.mesas.forEach((mesa) => {
-      if (mesa.status !== 'ocupada' || !Array.isArray(mesa.itens)) return;
-      const localMesa = formatarIdentificacaoLocal(mesa.numero).rotulo;
-      mesa.itens.forEach((item, idx) => {
-        if (item.statusCozinha === 'pronto') {
-          lista.push({
-            id: `bar_pronto_${mesa.numero}_${item.id}`,
-            categoria: 'bar',
-            titulo: `Pedido pronto • ${localMesa}`,
-            descricao: `${item.quantidade}x ${item.produto.nome.toUpperCase()}${
-              mesa.nomeCliente ? ` (${mesa.nomeCliente})` : ''
-            }`,
-            detalheTempo: formatarDiaMesHora(item.horaPedido),
-            ordemTimestamp: converterHoraPedidoMs(item.horaPedido, 100000 + idx),
-            rotaDestino: `/comanda/${mesa.numero}`,
-            prioridadeAlta: true
-          });
-        } else if (item.statusCozinha === 'pendente' || item.statusCozinha === 'preparo') {
-          lista.push({
-            id: `bar_pendente_${mesa.numero}_${item.id}`,
-            categoria: 'bar',
-            titulo: `Em preparo • ${localMesa}`,
-            descricao: `${item.quantidade}x ${item.produto.nome.toUpperCase()}`,
-            detalheTempo: formatarDiaMesHora(item.horaPedido),
-            ordemTimestamp: converterHoraPedidoMs(item.horaPedido, idx),
-            rotaDestino: '/cozinha'
-          });
-        }
+    if (podeMesas || podeCozinha) {
+      contexto.mesas.forEach((mesa) => {
+        if (mesa.status !== 'ocupada' || !Array.isArray(mesa.itens)) return;
+        const localMesa = formatarIdentificacaoLocal(mesa.numero).rotulo;
+        const podeEntrarMesa = podeMesas && podeAcessarMesa(garcom, mesa);
+        mesa.itens.forEach((item, idx) => {
+          if (item.statusCozinha === 'pronto' && (podeEntrarMesa || podeCozinha)) {
+            lista.push({
+              id: `bar_pronto_${mesa.numero}_${item.id}`,
+              categoria: 'bar',
+              titulo: `Pedido pronto • ${localMesa}`,
+              descricao: `${item.quantidade}x ${item.produto.nome.toUpperCase()}${
+                mesa.nomeCliente ? ` (${mesa.nomeCliente})` : ''
+              }`,
+              detalheTempo: formatarDiaMesHora(item.horaPedido),
+              ordemTimestamp: converterHoraPedidoMs(item.horaPedido, 100000 + idx),
+              rotaDestino: podeEntrarMesa ? `/comanda/${mesa.numero}` : '/cozinha',
+              prioridadeAlta: true
+            });
+          } else if (
+            (item.statusCozinha === 'pendente' || item.statusCozinha === 'preparo') &&
+            podeCozinha
+          ) {
+            lista.push({
+              id: `bar_pendente_${mesa.numero}_${item.id}`,
+              categoria: 'bar',
+              titulo: `Em preparo • ${localMesa}`,
+              descricao: `${item.quantidade}x ${item.produto.nome.toUpperCase()}`,
+              detalheTempo: formatarDiaMesHora(item.horaPedido),
+              ordemTimestamp: converterHoraPedidoMs(item.horaPedido, idx),
+              rotaDestino: '/cozinha'
+            });
+          }
+        });
       });
-    });
+    }
 
     // 2. LANÇAMENTOS DE VALORES DO GERENTE (SALÁRIO, COMISSÃO, BÔNUS, VALE)
     const pagamentosVisiveis = contexto.historicoPagamentos
       .filter((p) => {
         if (p.status === 'cancelado') return false;
-        if (isAdmin) return true;
+        if (podeFinanceiro) return true;
         return (
           p.garcomId === garcom.id ||
           p.garcomNome.trim().toLowerCase() === garcom.nome.trim().toLowerCase()
@@ -177,17 +191,17 @@ export function Header() {
         id: `fin_${p.id}_${p.status}`,
         categoria: 'financeiro',
         titulo: `${p.categoria} • ${formatarMoeda(p.valor)}`,
-        descricao: isAdmin
+        descricao: podeFinanceiro
           ? `${p.garcomNome} (${statusFormatado})${p.descricao ? ` · ${p.descricao}` : ''}`
           : `${statusFormatado}${p.descricao ? ` · ${p.descricao}` : ''}`,
         detalheTempo: formatarDiaMesHora(p.data),
         ordemTimestamp: dataMs,
-        rotaDestino: isAdmin ? '/admin/financeiro' : '/painel'
+        rotaDestino: podeFinanceiro ? '/admin/financeiro' : podeCaixa ? '/painel' : '/perfil'
       });
     });
 
-    // 4. ALERTA DE ESTOQUE BAIXO (Para Admin / Super Admin)
-    if (isAdmin) {
+    // 4. ALERTA DE ESTOQUE BAIXO (Para quem gerencia Estoque)
+    if (podeEstoque) {
       const produtosCriticos = contexto.produtos.filter(
         (prod) => prod.ativo !== false && typeof prod.estoque === 'number' && prod.estoque <= 5
       );
@@ -211,7 +225,7 @@ export function Header() {
     }
 
     return lista.sort((a, b) => b.ordemTimestamp - a.ordemTimestamp);
-  }, [contexto, garcom, isAdmin]);
+  }, [contexto, garcom, podeMesas, podeCozinha, podeCaixa, podeEstoque, podeFinanceiro]);
 
   const alertasNaoLidos = useMemo(
     () => alertasSistema.filter((a) => !idsLidos.includes(a.id)),
@@ -457,11 +471,11 @@ export function Header() {
 
   const navItems: NavItemConfig[] = useMemo(() => [
     { to: '/', icon: LucideIcons.Home, label: 'Início', activePaths: ['/'] },
-    { to: '/mesas', icon: LucideIcons.Umbrella, label: 'Mesas', activePaths: ['/mesas', '/comanda'] },
-    { to: '/cozinha', icon: LucideIcons.UtensilsCrossed, label: 'Bar', activePaths: ['/cozinha'] },
-    { to: '/painel', icon: LucideIcons.Wallet, label: 'Caixa', activePaths: ['/painel'] },
-    ...(isAdmin ? [{ to: '/admin', icon: LucideIcons.ShieldCheck, label: 'Gestão', activePaths: ['/admin'] }] : [])
-  ], [isAdmin]);
+    ...(podeMesas ? [{ to: '/mesas', icon: LucideIcons.Umbrella, label: 'Mesas', activePaths: ['/mesas', '/comanda'] }] : []),
+    ...(podeCozinha ? [{ to: '/cozinha', icon: LucideIcons.UtensilsCrossed, label: 'Bar', activePaths: ['/cozinha'] }] : []),
+    ...(podeCaixa ? [{ to: '/painel', icon: LucideIcons.Wallet, label: 'Caixa', activePaths: ['/painel'] }] : []),
+    ...(podeGestao ? [{ to: '/admin', icon: LucideIcons.ShieldCheck, label: 'Gestão', activePaths: ['/admin'] }] : [])
+  ], [podeMesas, podeCozinha, podeCaixa, podeGestao]);
 
   const handleVoltar = () => {
     if (path === '/admin/financeiro/metricas') {
@@ -810,7 +824,7 @@ export function Header() {
                     </button>
                   )}
 
-                  {isAdmin && (
+                  {podeGestao && (
                     <button
                       type="button"
                       onClick={() => { navigate('/admin'); setMenuAberto(false); }}

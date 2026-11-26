@@ -5,6 +5,7 @@ import { Header } from '../components/Header';
 import { obterDataLocalYYYYMMDD } from '../components/financeiro/financeiroUtils';
 import { imprimirCupomTermico } from '../utils/impressoraTermica';
 import { extrairInfoComandaCliente, formatarIdentificacaoLocal } from '../utils/comandasUtils';
+import { temPermissaoModulo } from '../utils/permissoes';
 import type { VendaFechada, PagamentoGarcom } from '../types';
 import * as LucideIcons from '../utils/lucideIcons';
 
@@ -40,11 +41,15 @@ export function Painel() {
   const dadosEmpresa = contexto?.dadosEmpresa;
 
   // FILTRAGEM DAS VENDAS PARA O EXTRATO DO PAINEL
+  const podeVerTodos =
+    garcomLogado?.cargo === 'admin' ||
+    garcomLogado?.cargo === 'super_admin' ||
+    (Boolean(contexto?.moduloContratado('financeiro')) && temPermissaoModulo(garcomLogado, 'financeiro'));
+
   const vendasFiltradas = historico.filter((venda) => {
     const dataVenda = obterDataLocalYYYYMMDD(venda.dataFechamento);
     const dataValida = dataVenda >= dataInicio && dataVenda <= dataFim;
-    const isAdmin = garcomLogado?.cargo === 'admin' || garcomLogado?.cargo === 'super_admin';
-    const privacidadeValida = isAdmin ? true : venda.garcomNome === garcomLogado?.nome;
+    const privacidadeValida = podeVerTodos ? true : venda.garcomNome === garcomLogado?.nome;
 
     const termo = pesquisa.trim().toLowerCase();
     const pesquisaValida =
@@ -61,8 +66,7 @@ export function Painel() {
 
   // VALES E REPASSES (SUPABASE)
   const recebimentosReal = todosPagamentos.filter((pagamento: PagamentoGarcom) => {
-    const isAdmin = garcomLogado?.cargo === 'admin' || garcomLogado?.cargo === 'super_admin';
-    const pertenceAoUsuario = isAdmin
+    const pertenceAoUsuario = podeVerTodos
       ? true
       : pagamento.garcomId === garcomLogado?.id || pagamento.garcomNome === garcomLogado?.nome;
 
@@ -584,10 +588,10 @@ export function Painel() {
 
       {/* MODAL: FORMAS DE PAGAMENTO RECEBIDAS NO PERÍODO */}
       {modalPagamentosAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200 font-sans print:hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200 font-sans print:hidden">
           <div className="absolute inset-0" onClick={() => setModalPagamentosAberto(false)} />
 
-          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl border border-slate-100 relative z-10 animate-in zoom-in-95 duration-200 p-5">
+          <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-md md:max-w-xl max-h-[85dvh] overflow-y-auto shadow-2xl border border-slate-100 relative z-10 animate-in zoom-in-95 duration-200 p-4 sm:p-6">
 
             <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 mb-4">
               <div className="flex items-center gap-2.5">
@@ -612,7 +616,7 @@ export function Painel() {
               </button>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {/* PIX */}
               <div className="bg-slate-50/80 border border-slate-200/60 rounded-2xl p-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -713,10 +717,10 @@ export function Painel() {
 
       {/* MODAL: VALES & REPASSES */}
       {modalRecebimentosAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200 font-sans print:hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200 font-sans print:hidden">
           <div className="absolute inset-0" onClick={() => setModalRecebimentosAberto(false)} />
 
-          <div className="bg-white rounded-3xl w-full max-w-sm sm:max-w-md max-h-[85dvh] shadow-2xl border border-slate-100 relative z-10 animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
+          <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[84dvh] shadow-2xl border border-slate-100 relative z-10 animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
             <div className="p-4 sm:p-5 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-700">
@@ -852,10 +856,10 @@ export function Painel() {
 
       {/* MODAL: CUPOM DE COMPROVANTE DO ESTABELECIMENTO (PADRÃO ENTREGA AO CLIENTE) */}
       {vendaSelecionada && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
           <div className="absolute inset-0" onClick={() => setVendaSelecionada(null)} />
 
-          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-sm max-h-[92vh] shadow-2xl border border-slate-200/80 relative z-10 animate-in slide-in-from-bottom-6 sm:zoom-in-95 duration-200 flex flex-col overflow-hidden">
+          <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-md max-h-[85dvh] shadow-2xl border border-slate-200/80 relative z-10 animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
             {/* Barra superior do Modal */}
             <div className="flex justify-between items-center px-5 py-3.5 border-b border-slate-100 shrink-0 bg-white">
               <div className="flex items-center gap-2">

@@ -12,12 +12,21 @@ import {
   serializarSubcomandasParaNomeCliente,
   validarCartaoComandaDisponivel
 } from '../utils/comandasUtils';
+import {
+  moduloIncluidoNoPlano,
+  podeAcessarMesa,
+  sanitizarPermissoesEntrada,
+  temPermissaoModulo
+} from '../utils/permissoes';
 import type {
+  ModuloPermissao,
   Mesa,
   ItemComanda,
   VendaFechada,
   Garcom,
   Produto,
+  SetorProducao,
+  PermissoesUsuario,
   MovimentacaoEstoque,
   Pagamento,
   Categoria,
@@ -57,6 +66,7 @@ interface DBProduto {
   nome: string;
   categoria: string;
   subcategoria?: string;
+  setor?: SetorProducao | null;
   imagem_url?: string;
   preco: number;
   preco_custo: number;
@@ -91,6 +101,7 @@ interface DBUsuario {
   status?: StatusUsuario;
   empresa_id?: string;
   telefone?: string;
+  permissoes?: unknown;
 }
 
 interface DBHistorico {
@@ -130,7 +141,86 @@ interface DBPagamentoGarcomRow {
 
 const IMPERSONATION_STORAGE_KEY = 'tsystem_impersonated_user_id';
 
+function lerSetorProdutoLocal(eid: string | undefined, produtoId: number): SetorProducao | undefined {
+  if (!eid) return undefined;
+  try {
+    const raw = localStorage.getItem(`tsystem_setores_produtos_${eid}`);
+    if (!raw) return undefined;
+    const mapa = JSON.parse(raw) as Record<string, unknown>;
+    const valor = mapa[String(produtoId)];
+    return valor === 'bar' || valor === 'cozinha' ? valor : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function salvarSetorProdutoLocal(eid: string | undefined, produtoId: number, setor: SetorProducao) {
+  if (!eid) return;
+  try {
+    const chave = `tsystem_setores_produtos_${eid}`;
+    const raw = localStorage.getItem(chave);
+    const mapa = raw ? (JSON.parse(raw) as Record<string, SetorProducao>) : {};
+    mapa[String(produtoId)] = setor;
+    localStorage.setItem(chave, JSON.stringify(mapa));
+  } catch {
+    // Ignora erro de storage local
+  }
+}
+
+function lerPermissoesUsuarioLocal(
+  eid: string | undefined,
+  usuarioId: string,
+  cargo?: CargoUsuario
+): PermissoesUsuario | undefined {
+  if (!eid) return undefined;
+  try {
+    const raw = localStorage.getItem(`tsystem_permissoes_usuarios_${eid}`);
+    if (!raw) return undefined;
+    const mapa = JSON.parse(raw) as Record<string, unknown>;
+    return sanitizarPermissoesEntrada(mapa[usuarioId], cargo);
+  } catch {
+    return undefined;
+  }
+}
+
+function salvarPermissoesUsuarioLocal(
+  eid: string | undefined,
+  usuarioId: string,
+  permissoes: PermissoesUsuario
+) {
+  if (!eid) return;
+  try {
+    const chave = `tsystem_permissoes_usuarios_${eid}`;
+    const raw = localStorage.getItem(chave);
+    const mapa = raw ? (JSON.parse(raw) as Record<string, PermissoesUsuario>) : {};
+    mapa[usuarioId] = permissoes;
+    localStorage.setItem(chave, JSON.stringify(mapa));
+  } catch {
+    // Ignora erro de storage local
+  }
+}
+
+function erroColunaOuFuncaoAusente(
+  error: { message?: string; code?: string } | null,
+  identificador: string
+): boolean {
+  if (!error) return false;
+  const msg = (error.message || '').toLowerCase();
+  const alvo = identificador.toLowerCase();
+  return (
+    error.code === 'PGRST204' ||
+    error.code === 'PGRST202' ||
+    error.code === '42703' ||
+    msg.includes(alvo) ||
+    msg.includes('schema cache') ||
+    msg.includes('could not find')
+  );
+}
+
 function mapearUsuarioDB(perfil: DBUsuario): Garcom {
+  const permissoesBanco = sanitizarPermissoesEntrada(perfil.permissoes, perfil.cargo);
+  const permissoesFallback = lerPermissoesUsuarioLocal(perfil.empresa_id, perfil.id, perfil.cargo);
+
   return {
     id: perfil.id,
     nome: perfil.nome,
@@ -139,7 +229,8 @@ function mapearUsuarioDB(perfil: DBUsuario): Garcom {
     email: perfil.email || '',
     status: perfil.status || 'ativo',
     empresaId: perfil.empresa_id,
-    telefone: perfil.telefone || ''
+    telefone: perfil.telefone || '',
+    permissoes: permissoesBanco ?? permissoesFallback
   };
 }
 
@@ -150,6 +241,7 @@ type TabelaSync =
   | 'categorias'
   | 'historico_estoque'
   | 'empresas'
+  | 'usuarios'
   | 'contas_financeiras'
   | 'movimentacoes_caixa'
   | 'notas_compra_estoque';
@@ -166,12 +258,14 @@ function mapearMesaDB(m: DBMesa): Mesa {
   };
 }
 
-function mapearProdutoDB(p: DBProduto): Produto {
+function mapearProdutoDB(p: DBProduto, eid?: string): Produto {
+  const setorBanco = p.setor === 'bar' || p.setor === 'cozinha' ? p.setor : undefined;
   return {
     id: p.id,
     nome: p.nome,
     categoria: p.categoria,
     subcategoria: p.subcategoria,
+    setor: setorBanco ?? lerSetorProdutoLocal(eid ?? p.empresa_id, p.id),
     imagem_url: p.imagem_url,
     preco: Number(p.preco),
     precoCusto: Number(p.preco_custo),
@@ -331,9 +425,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [garcomLogado, setGarcomLogadoState] = useState<Garcom | null>(null);
 
   const isAdminRef = useRef<boolean>(false);
+  const isSuperAdminRef = useRef<boolean>(false);
+  const podeCarregarEstoqueRef = useRef<boolean>(false);
+  const podeCarregarFinanceiroRef = useRef<boolean>(false);
   useEffect(() => {
-    isAdminRef.current = garcomLogado?.cargo === 'admin' || garcomLogado?.cargo === 'super_admin';
-  }, [garcomLogado?.cargo]);
+    const isAdmin = garcomLogado?.cargo === 'admin' || garcomLogado?.cargo === 'super_admin';
+    isAdminRef.current = isAdmin;
+    isSuperAdminRef.current = garcomLogado?.cargo === 'super_admin';
+    podeCarregarEstoqueRef.current = isAdmin || temPermissaoModulo(garcomLogado, 'estoque');
+    podeCarregarFinanceiroRef.current = isAdmin || temPermissaoModulo(garcomLogado, 'financeiro');
+  }, [garcomLogado]);
 
   const realtimeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isRecuperacaoInicial =
@@ -363,7 +464,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   ): Promise<DBUsuario | null> => {
     let { data: perfil } = await supabase
       .from('usuarios')
-      .select('id, nome, avatar, cargo, empresa_id, email, status, telefone')
+      .select('*')
       .eq('id', userId)
       .maybeSingle();
 
@@ -371,7 +472,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const emailLimpoFallback = emailUsuario.trim().toLowerCase();
       const resPorEmail = await supabase
         .from('usuarios')
-        .select('id, nome, avatar, cargo, empresa_id, email, status, telefone')
+        .select('*')
         .eq('email', emailLimpoFallback)
         .maybeSingle();
       perfil = resPorEmail.data;
@@ -397,7 +498,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (rpcError) {
           const { data: perfilExistente } = await supabase
             .from('usuarios')
-            .select('id, nome, avatar, cargo, empresa_id, email, status, telefone')
+            .select('*')
             .or(`id.eq.${userId},email.eq.${emailLimpo}`)
             .maybeSingle();
 
@@ -439,7 +540,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!perfil) {
           const resNovoPerfil = await supabase
             .from('usuarios')
-            .select('id, nome, avatar, cargo, empresa_id, email, status, telefone')
+            .select('*')
             .eq('id', userId)
             .maybeSingle();
           perfil = resNovoPerfil.data;
@@ -503,7 +604,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         documento: String(rawEmpresa.documento || ''),
         telefone: String(rawEmpresa.telefone || ''),
         nome_exibicao: String(rawEmpresa.nome_exibicao || ''),
-        email_contato: String(rawEmpresa.email_contato || '')
+        email_contato: String(rawEmpresa.email_contato || ''),
+        modulos_ativos: Array.isArray(rawEmpresa.modulos_ativos)
+          ? rawEmpresa.modulos_ativos.filter((m): m is string => typeof m === 'string')
+          : [],
+        valor_modulos_mensal: Math.max(0, Number(rawEmpresa.valor_modulos_mensal ?? 0) || 0)
       };
     },
     []
@@ -641,7 +746,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (perfilReal.cargo === 'super_admin' && impersonatedUserId) {
         const { data: perfilImpersonado } = await supabase
           .from('usuarios')
-          .select('id, nome, avatar, cargo, empresa_id, email, status, telefone')
+          .select('*')
           .eq('id', impersonatedUserId)
           .maybeSingle();
 
@@ -750,6 +855,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return dataAtual.getTime() <= dataLimite.getTime();
   }, [garcomLogado, dadosEmpresa]);
 
+  const moduloContratado = useCallback(
+    (modulo: ModuloPermissao): boolean =>
+      moduloIncluidoNoPlano(modulo, garcomLogado?.cargo, dadosEmpresa?.modulos_ativos),
+    [garcomLogado?.cargo, dadosEmpresa?.modulos_ativos]
+  );
+
   const carregarDados = useCallback(async (silencioso = false) => {
     const eid = obterEmpresaId();
     if (!eid) return;
@@ -766,7 +877,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const carregarTabelasAdmin = isAdminRef.current;
+      const carregarEstoque = isAdminRef.current || podeCarregarEstoqueRef.current;
+      const carregarFinanceiro = isAdminRef.current || podeCarregarFinanceiroRef.current;
+      const carregarTabelasAdmin = carregarEstoque || carregarFinanceiro;
       const respostaVazia = Promise.resolve({ data: null, error: null });
 
       const [
@@ -785,20 +898,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         supabase.from('mesas').select('*').eq('empresa_id', eid).is('deletado_em', null).order('numero'),
         supabase.from('produtos').select('*').eq('empresa_id', eid).is('deletado_em', null).order('id'),
         supabase.from('vendas').select('*').eq('empresa_id', eid).order('data_fechamento', { ascending: false }).limit(carregarTabelasAdmin ? 500 : 120),
-        supabase.from('usuarios').select('id, nome, avatar, cargo, empresa_id, email, status, telefone').eq('empresa_id', eid).is('deletado_em', null),
-        carregarTabelasAdmin
+        supabase.from('usuarios').select('*').eq('empresa_id', eid).is('deletado_em', null),
+        carregarEstoque
           ? supabase.from('historico_estoque').select('*').eq('empresa_id', eid).order('data', { ascending: false }).limit(300)
           : respostaVazia,
         supabase.from('categorias').select('*').eq('empresa_id', eid).is('deletado_em', null).order('ordem', { ascending: true }),
         supabase.from('pagamentos_garcons').select('*').eq('empresa_id', eid).is('deletado_em', null).order('data_pagamento', { ascending: false }).limit(200),
         supabase.from('empresas').select('*').eq('id', eid).limit(1).maybeSingle(),
-        carregarTabelasAdmin
+        carregarFinanceiro
           ? supabase.from('contas_financeiras').select('*').eq('empresa_id', eid).is('deletado_em', null).order('padrao', { ascending: false }).order('created_at', { ascending: true })
           : respostaVazia,
-        carregarTabelasAdmin
+        carregarFinanceiro
           ? supabase.from('movimentacoes_caixa').select('*').eq('empresa_id', eid).is('deletado_em', null).order('data_movimentacao', { ascending: false }).limit(500)
           : respostaVazia,
-        carregarTabelasAdmin
+        carregarFinanceiro
           ? supabase.from('notas_compra_estoque').select('*, itens_nota_compra(*)').eq('empresa_id', eid).order('data_compra', { ascending: false }).order('created_at', { ascending: false }).limit(200)
           : respostaVazia
       ]);
@@ -814,7 +927,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       const mesasMapeadas = dadosMesas ? dadosMesas.map(mapearMesaDB) : undefined;
-      const prodsMapeados = resProds.data ? (resProds.data as DBProduto[]).map(mapearProdutoDB) : undefined;
+      const prodsMapeados = resProds.data ? (resProds.data as DBProduto[]).map(p => mapearProdutoDB(p, eid)) : undefined;
       const catsMapeadas = resCats.data ? (resCats.data as DBCategoria[]).map(mapearCategoriaDB) : undefined;
 
       if (mesasMapeadas) setMesas(mesasMapeadas);
@@ -858,7 +971,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       if (resContas.data) {
         const contasMapeadas = (resContas.data as DBContaFinanceira[]).map(mapearContaFinanceiraDB);
-        if (contasMapeadas.length === 0 && isAdminRef.current) {
+        const modulosEmpresa = (resEmpresa.data as { modulos_ativos?: unknown } | null)?.modulos_ativos;
+        const financeiroContratado = Array.isArray(modulosEmpresa) && modulosEmpresa.includes('financeiro');
+        if (contasMapeadas.length === 0 && isAdminRef.current && financeiroContratado) {
           const { data: contasProvisionadas, error: errProv } = await supabase.rpc('garantir_contas_financeiras_padrao', {
             p_empresa_id: eid
           });
@@ -908,9 +1023,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else if (tabela === 'produtos') {
         const { data } = await supabase.from('produtos').select('*').eq('empresa_id', eid).is('deletado_em', null).order('id');
         if (data) {
-          const mapeados = (data as DBProduto[]).map(mapearProdutoDB);
+          const mapeados = (data as DBProduto[]).map(p => mapearProdutoDB(p, eid));
           setProdutos(mapeados);
           salvarCacheLocal(eid, { produtos: mapeados });
+        }
+      } else if (tabela === 'usuarios') {
+        const { data } = await supabase.from('usuarios').select('*').eq('empresa_id', eid).is('deletado_em', null);
+        if (data) {
+          const usuariosMapeados = (data as DBUsuario[]).map(mapearUsuarioDB);
+          setUsuarios(usuariosMapeados);
+          setGarcomLogadoState((atual) => {
+            if (!atual) return atual;
+            const encontrado = usuariosMapeados.find((u) => u.id === atual.id);
+            if (!encontrado || encontrado.status === 'bloqueado') return atual;
+            return encontrado;
+          });
         }
       } else if (tabela === 'categorias') {
         const { data } = await supabase.from('categorias').select('*').eq('empresa_id', eid).is('deletado_em', null).order('ordem', { ascending: true });
@@ -937,7 +1064,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else if (tabela === 'empresas') {
         const { data } = await supabase.from('empresas').select('*').eq('id', eid).limit(1).maybeSingle();
         if (data) {
-          setDadosEmpresa(normalizarRegistroEmpresa(data as Record<string, unknown>));
+          const empresaNormalizada = normalizarRegistroEmpresa(data as Record<string, unknown>);
+          setDadosEmpresa(empresaNormalizada);
+
+          const financeiroAtivo =
+            isSuperAdminRef.current || Boolean(empresaNormalizada.modulos_ativos?.includes('financeiro'));
+
+          if (financeiroAtivo && (isAdminRef.current || podeCarregarFinanceiroRef.current)) {
+            const [resContas, resMovCaixa, resNotas] = await Promise.all([
+              supabase.from('contas_financeiras').select('*').eq('empresa_id', eid).is('deletado_em', null).order('padrao', { ascending: false }).order('created_at', { ascending: true }),
+              supabase.from('movimentacoes_caixa').select('*').eq('empresa_id', eid).is('deletado_em', null).order('data_movimentacao', { ascending: false }).limit(500),
+              supabase.from('notas_compra_estoque').select('*, itens_nota_compra(*)').eq('empresa_id', eid).order('data_compra', { ascending: false }).order('created_at', { ascending: false }).limit(200)
+            ]);
+
+            if (resContas.data) {
+              const contasMapeadas = (resContas.data as DBContaFinanceira[]).map(mapearContaFinanceiraDB);
+              if (contasMapeadas.length === 0 && isAdminRef.current) {
+                const { data: contasProvisionadas, error: errProv } = await supabase.rpc('garantir_contas_financeiras_padrao', {
+                  p_empresa_id: eid
+                });
+                if (!errProv && Array.isArray(contasProvisionadas)) {
+                  setContasFinanceiras((contasProvisionadas as DBContaFinanceira[]).map(mapearContaFinanceiraDB));
+                } else {
+                  setContasFinanceiras([]);
+                }
+              } else {
+                setContasFinanceiras(contasMapeadas);
+              }
+            }
+            if (resMovCaixa.data) {
+              setMovimentacoesCaixa((resMovCaixa.data as DBMovimentacaoCaixa[]).map(mapearMovimentacaoCaixaDB));
+            }
+            if (resNotas.data) {
+              setNotasCompraEstoque((resNotas.data as DBNotaCompraEstoque[]).map(mapearNotaCompraDB));
+            }
+          } else if (!financeiroAtivo) {
+            setContasFinanceiras([]);
+            setMovimentacoesCaixa([]);
+            setNotasCompraEstoque([]);
+          }
         }
       }
     } catch (err) {
@@ -1088,6 +1253,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'contas_financeiras', filter: `empresa_id=eq.${eid}` }, () => agendarAtualizacaoSeletiva('contas_financeiras'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'movimentacoes_caixa', filter: `empresa_id=eq.${eid}` }, () => agendarAtualizacaoSeletiva('movimentacoes_caixa'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notas_compra_estoque', filter: `empresa_id=eq.${eid}` }, () => agendarAtualizacaoSeletiva('notas_compra_estoque'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'usuarios', filter: `empresa_id=eq.${eid}` }, () => agendarAtualizacaoSeletiva('usuarios'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'empresas', filter: `id=eq.${eid}` }, () => agendarAtualizacaoSeletiva('empresas'))
       .subscribe();
 
@@ -1417,7 +1583,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nomeNormalizado = novo.nome.trim().toUpperCase();
     const categoriaNormalizada = novo.categoria.trim().toUpperCase();
     const subcategoriaNormalizada = novo.subcategoria ? novo.subcategoria.trim().toUpperCase() : novo.subcategoria;
-    const { error } = await supabase.from('produtos').insert([{
+    const setorNormalizado: SetorProducao = novo.setor === 'cozinha' ? 'cozinha' : 'bar';
+
+    const payloadBase = {
       nome: nomeNormalizado,
       categoria: categoriaNormalizada,
       subcategoria: subcategoriaNormalizada,
@@ -1425,17 +1593,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
       preco: novo.preco,
       preco_custo: novo.precoCusto,
       estoque: novo.estoque,
-      ativo: true,
+      ativo: novo.ativo !== false,
       empresa_id: eid
-    }]);
-    garantirSucesso(error, 'Erro ao cadastrar produto. Verifique sua conexão.');
+    };
+
+    let resInsert = await supabase
+      .from('produtos')
+      .insert([{ ...payloadBase, setor: setorNormalizado }])
+      .select('id')
+      .single();
+
+    if (resInsert.error && erroColunaOuFuncaoAusente(resInsert.error, 'setor')) {
+      resInsert = await supabase
+        .from('produtos')
+        .insert([payloadBase])
+        .select('id')
+        .single();
+    }
+
+    garantirSucesso(resInsert.error, 'Erro ao cadastrar produto. Verifique sua conexão.');
+    if (resInsert.data?.id) {
+      salvarSetorProdutoLocal(eid, resInsert.data.id, setorNormalizado);
+    }
     await registrarAuditoria('CRIACAO', 'PRODUTO', `Produto '${nomeNormalizado}' adicionado ao catálogo.`);
     await recarregarTabela('produtos');
   };
 
   const editarProduto = async (id: number, atualizacao: Partial<Produto>) => {
     const eid = obterEmpresaId();
-    const { error } = await supabase.from('produtos').update({
+    const payloadBase = {
       nome: atualizacao.nome !== undefined ? atualizacao.nome.trim().toUpperCase() : undefined,
       categoria: atualizacao.categoria !== undefined ? atualizacao.categoria.trim().toUpperCase() : undefined,
       subcategoria: atualizacao.subcategoria !== undefined
@@ -1445,8 +1631,57 @@ export function AppProvider({ children }: { children: ReactNode }) {
       preco: atualizacao.preco,
       preco_custo: atualizacao.precoCusto,
       ativo: atualizacao.ativo
-    }).eq('id', id).eq('empresa_id', eid);
+    };
+
+    const payloadComSetor = atualizacao.setor !== undefined
+      ? { ...payloadBase, setor: atualizacao.setor }
+      : payloadBase;
+
+    let { error } = await supabase
+      .from('produtos')
+      .update(payloadComSetor)
+      .eq('id', id)
+      .eq('empresa_id', eid);
+
+    if (error && atualizacao.setor !== undefined && erroColunaOuFuncaoAusente(error, 'setor')) {
+      const retry = await supabase
+        .from('produtos')
+        .update(payloadBase)
+        .eq('id', id)
+        .eq('empresa_id', eid);
+      error = retry.error;
+    }
+
     garantirSucesso(error, 'Erro ao atualizar produto. Verifique sua conexão.');
+
+    if (atualizacao.setor !== undefined) {
+      salvarSetorProdutoLocal(eid, id, atualizacao.setor);
+
+      // Atualiza também os pedidos abertos nas mesas que contenham este produto
+      if (eid) {
+        const mesasComItem = mesas.filter(
+          (m) => m.status === 'ocupada' && m.itens.some((i) => i.produto.id === id)
+        );
+        if (mesasComItem.length > 0) {
+          await Promise.all(
+            mesasComItem.map((m) => {
+              const itensAtualizados = m.itens.map((i) =>
+                i.produto.id === id
+                  ? { ...i, produto: { ...i.produto, setor: atualizacao.setor } }
+                  : i
+              );
+              return supabase
+                .from('mesas')
+                .update({ itens: itensAtualizados })
+                .eq('numero', m.numero)
+                .eq('empresa_id', eid);
+            })
+          );
+          await recarregarTabela('mesas');
+        }
+      }
+    }
+
     await recarregarTabela('produtos');
   };
 
@@ -1512,9 +1747,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const excluirMovimentacaoEstoque = async (idMovimentacao: string) => {
     const eid = obterEmpresaId();
-    const isAdmin = garcomLogado?.cargo === 'admin' || garcomLogado?.cargo === 'super_admin';
-    if (!eid || !isAdmin) {
-      throw new Error('Apenas administradores podem desfazer lançamentos de estoque.');
+    const podeGerirEstoque =
+      garcomLogado?.cargo === 'admin' ||
+      garcomLogado?.cargo === 'super_admin' ||
+      temPermissaoModulo(garcomLogado, 'estoque');
+    if (!eid || !podeGerirEstoque) {
+      throw new Error('Apenas usuários autorizados podem desfazer lançamentos de estoque.');
     }
 
     const log = historicoEstoque.find(h => h.id === idMovimentacao);
@@ -1560,7 +1798,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const adicionarUsuario = async (novoUsuario: Garcom) => {
     const eid = obterEmpresaId();
-    await supabase.from('usuarios').upsert([{
+    const payloadBase = {
       id: novoUsuario.id,
       nome: novoUsuario.nome,
       avatar: novoUsuario.avatar,
@@ -1568,7 +1806,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       cargo: novoUsuario.cargo,
       status: 'ativo',
       empresa_id: eid
+    };
+
+    const { error } = await supabase.from('usuarios').upsert([{
+      ...payloadBase,
+      ...(novoUsuario.permissoes !== undefined ? { permissoes: novoUsuario.permissoes } : {})
     }]);
+
+    if (error && novoUsuario.permissoes !== undefined && erroColunaOuFuncaoAusente(error, 'permissoes')) {
+      await supabase.from('usuarios').upsert([payloadBase]);
+    }
+
+    if (novoUsuario.permissoes !== undefined) {
+      salvarPermissoesUsuarioLocal(eid, novoUsuario.id, novoUsuario.permissoes);
+    }
+
     await registrarAuditoria('CRIACAO', 'USUARIO', `Colaborador '${novoUsuario.nome}' adicionado à equipe.`);
     await carregarDados(true);
   };
@@ -1577,22 +1829,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const eid = obterEmpresaId();
     if (!eid) throw new Error('Estabelecimento não identificado na sessão.');
 
-    // 1. Executa a RPC atômica que sincroniza tanto auth.users quanto public.usuarios
-    const { error: rpcError } = await supabase.rpc('admin_atualizar_usuario_estabelecimento', {
+    const payloadRpcBase = {
       p_usuario_id: id,
       p_nome: dadosAtualizados.nome ? dadosAtualizados.nome.trim() : null,
       p_email: dadosAtualizados.email ? dadosAtualizados.email.trim().toLowerCase() : null,
       p_cargo: dadosAtualizados.cargo ?? null,
       p_avatar: dadosAtualizados.avatar ?? null,
       p_status: dadosAtualizados.status ?? null
+    };
+
+    let { error: rpcError } = await supabase.rpc('admin_atualizar_usuario_estabelecimento', {
+      ...payloadRpcBase,
+      ...(dadosAtualizados.permissoes !== undefined ? { p_permissoes: dadosAtualizados.permissoes } : {})
     });
+
+    if (
+      rpcError &&
+      dadosAtualizados.permissoes !== undefined &&
+      erroColunaOuFuncaoAusente(rpcError, 'p_permissoes')
+    ) {
+      const retry = await supabase.rpc('admin_atualizar_usuario_estabelecimento', payloadRpcBase);
+      rpcError = retry.error;
+    }
 
     if (rpcError) {
       console.error('Erro na RPC admin_atualizar_usuario_estabelecimento:', rpcError);
       throw new Error(rpcError.message || 'Falha ao sincronizar dados e credenciais do usuário.');
     }
 
+    if (dadosAtualizados.permissoes !== undefined) {
+      salvarPermissoesUsuarioLocal(eid, id, dadosAtualizados.permissoes);
+      await supabase
+        .from('usuarios')
+        .update({ permissoes: dadosAtualizados.permissoes })
+        .eq('id', id)
+        .eq('empresa_id', eid)
+        .then(() => null, () => null);
+    }
+
     setUsuarios(prev => prev.map(u => u.id === id ? { ...u, ...dadosAtualizados } : u));
+    setGarcomLogadoState(prev => (prev && prev.id === id ? { ...prev, ...dadosAtualizados } : prev));
     await carregarDados(true);
   };
 
@@ -1655,6 +1931,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     if (!mesaOrigem || mesaOrigem.status !== 'ocupada') {
       throw new Error('A mesa de origem não está ocupada.');
+    }
+    if (!podeAcessarMesa(garcomLogado, mesaOrigem)) {
+      throw new Error('Este guarda-sol está sendo atendido por outro garçom.');
     }
     if (!mesaDestino || mesaDestino.status !== 'livre') {
       throw new Error('O guarda-sol de destino não está livre.');
@@ -1839,6 +2118,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!mesa || !eid) {
       throw new Error('Mesa ou comanda não encontrada.');
     }
+    if (mesa.status === 'ocupada' && !podeAcessarMesa(garcomLogado, mesa)) {
+      throw new Error('Este guarda-sol está sendo atendido por outro garçom.');
+    }
 
     const valorTaxa = params.valorTaxa || 0;
     const valorDesconto = params.valorDesconto || 0;
@@ -2010,6 +2292,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const eid = obterEmpresaId();
     const mesa = mesas.find(m => m.numero === numero);
     if (!mesa || !eid) return;
+    if (mesa.status === 'ocupada' && !podeAcessarMesa(garcomLogado, mesa)) {
+      throw new Error('Este guarda-sol está sendo atendido por outro garçom.');
+    }
 
     const diferencasEstoque = new Map<number, number>();
     const itensFinaisParaMesa: ItemComanda[] = [];
@@ -2171,6 +2456,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const finalizarMesa = async (numero: number, valorTaxa = 0, pagamentosRealizados: Pagamento[] = [], valorDesconto = 0) => {
     const eid = obterEmpresaId();
     const mesa = mesas.find(m => m.numero === numero);
+    if (mesa && mesa.status === 'ocupada' && !podeAcessarMesa(garcomLogado, mesa)) {
+      throw new Error('Este guarda-sol está sendo atendido por outro garçom.');
+    }
     if (mesa && mesa.status === 'ocupada' && eid) {
       let totalDaMesa = mesa.itens.reduce((total, item) => total + (item.produto.preco * item.quantidade), 0);
       const itensFinais = [...mesa.itens];
@@ -2576,6 +2864,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dadosEmpresa,
       carregandoContexto,
       verificarAcessoLiberado,
+      moduloContratado,
       carregarDados,
       atualizarIdentidadeEmpresa,
       atualizarDadosMinhaEmpresa,

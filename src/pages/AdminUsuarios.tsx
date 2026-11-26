@@ -3,11 +3,22 @@ import { useState, useEffect } from 'react';
 import { useAppContext } from '../context/AppContext';
 import { Header } from '../components/Header';
 import { AvatarUsuario } from '../components/AvatarUsuario';
+import { MatrizPermissoesUsuario } from '../components/MatrizPermissoesUsuario';
 import { supabase } from '../lib/supabase';
-import type { Garcom } from '../types';
+import type { Garcom, ModuloPermissao, PermissoesUsuario } from '../types';
 import * as LucideIcons from '../utils/lucideIcons';
 import { ModalConfirmacao } from '../components/ModalConfirmacao';
 import { obterUrlBaseSistema } from '../utils/configuracoesSaaS';
+import {
+  CATALOGO_PERMISSOES,
+  MODULOS_ADICIONAIS,
+  contarPermissoesAtivas,
+  normalizarPermissoesUsuario,
+  obterPermissoesPadraoPorCargo,
+  type PresetPermissao
+} from '../utils/permissoes';
+
+const AVATARES_DISPONIVEIS = ['⚡', '🐋', '🌈', '🦖', '😎', '🐱', '🤖', '👑', '🔥', '🚀', '🍕', '🎮'];
 
 interface SeletorAvatarProps {
   avatarAtual: string;
@@ -23,14 +34,17 @@ const SeletorAvatarDropdown = ({ avatarAtual, setAvatar, opcoes }: SeletorAvatar
       <button
         type="button"
         onClick={() => setAberto(!aberto)}
-        className="flex items-center gap-1.5 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 p-2 rounded-full transition-all duration-200 group active:scale-95 cursor-pointer"
+        className="flex items-center gap-1.5 bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-200 p-2 rounded-full transition-all duration-200 group active:scale-95 cursor-pointer"
       >
         <AvatarUsuario
           avatar={avatarAtual}
           className="w-9 h-9 bg-white shadow-xs border border-slate-100 rounded-full group-hover:scale-105 transition-transform"
           emojiClassName="text-xl"
         />
-        <LucideIcons.ChevronDown size={14} className={`text-slate-400 transition-transform duration-200 ${aberto ? 'rotate-180' : ''}`} />
+        <LucideIcons.ChevronDown
+          size={14}
+          className={`text-slate-400 transition-transform duration-200 ${aberto ? 'rotate-180' : ''}`}
+        />
       </button>
 
       {aberto && (
@@ -51,7 +65,7 @@ const SeletorAvatarDropdown = ({ avatarAtual, setAvatar, opcoes }: SeletorAvatar
                   }}
                   className={`w-11 h-11 rounded-2xl text-xl flex items-center justify-center transition-all duration-200 active:scale-90 cursor-pointer ${
                     avatarAtual === a
-                      ? 'bg-indigo-50 border-2 border-indigo-500 shadow-xs scale-105'
+                      ? 'bg-emerald-50 border-2 border-emerald-600 shadow-xs scale-105'
                       : 'bg-slate-100 border border-transparent hover:bg-slate-200 hover:scale-105'
                   }`}
                 >
@@ -78,18 +92,24 @@ export function AdminUsuarios() {
     setTimeout(() => setToast(null), 4500);
   };
 
-  const avataresDisponiveis = ['⚡', '🐋', '🌈', '🦖', '😎', '🐱', '🤖', '👑', '🔥', '🚀', '🍕', '🎮'];
-
-  // ESTADOS: CRIAÇÃO
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
-  const [avatar, setAvatar] = useState(avataresDisponiveis[0]);
+  const [avatar, setAvatar] = useState(AVATARES_DISPONIVEIS[0]);
   const [cargo, setCargo] = useState<'admin' | 'garcom'>('garcom');
+  const [permissoes, setPermissoes] = useState<PermissoesUsuario>(() =>
+    obterPermissoesPadraoPorCargo('garcom')
+  );
   const [mostrarSenha, setMostrarSenha] = useState(false);
 
-  // ESTADOS: EDIÇÃO
   const [usuarioEditando, setUsuarioEditando] = useState<Garcom | null>(null);
+  const [modalPermissoesAberto, setModalPermissoesAberto] = useState(false);
+  const [usuarioPermissoesDireta, setUsuarioPermissoesDireta] = useState<Garcom | null>(null);
+  const [permissoesDiretas, setPermissoesDiretas] = useState<PermissoesUsuario>(() =>
+    obterPermissoesPadraoPorCargo('garcom')
+  );
+  const [cargoDireto, setCargoDireto] = useState<'admin' | 'garcom'>('garcom');
+  const [salvandoPermissoesDiretas, setSalvandoPermissoesDiretas] = useState(false);
   const [modalConfirmacao, setModalConfirmacao] = useState<{
     aberto: boolean;
     titulo: string;
@@ -110,21 +130,48 @@ export function AdminUsuarios() {
   };
 
   useEffect(() => {
-    if (usuarioEditando) document.body.style.overflow = 'hidden';
+    if (usuarioEditando || modalPermissoesAberto) document.body.style.overflow = 'hidden';
     else document.body.style.overflow = 'auto';
     return () => {
       document.body.style.overflow = 'auto';
     };
-  }, [usuarioEditando]);
+  }, [usuarioEditando, modalPermissoesAberto]);
+
+  useEffect(() => {
+    if (!modalPermissoesAberto && !usuarioEditando) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (modalPermissoesAberto && !salvandoPermissoesDiretas) {
+        setModalPermissoesAberto(false);
+        setUsuarioPermissoesDireta(null);
+        return;
+      }
+      if (usuarioEditando && !loading) {
+        setNome('');
+        setEmail('');
+        setSenha('');
+        setCargo('garcom');
+        setPermissoes(obterPermissoesPadraoPorCargo('garcom'));
+        setAvatar(AVATARES_DISPONIVEIS[0]);
+        setMostrarSenha(false);
+        setUsuarioEditando(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [modalPermissoesAberto, usuarioEditando, salvandoPermissoesDiretas, loading]);
 
   const limparFormulario = () => {
     setNome('');
     setEmail('');
     setSenha('');
     setCargo('garcom');
-    setAvatar(avataresDisponiveis[0]);
+    setPermissoes(obterPermissoesPadraoPorCargo('garcom'));
+    setAvatar(AVATARES_DISPONIVEIS[0]);
     setMostrarSenha(false);
     setUsuarioEditando(null);
+    setModalPermissoesAberto(false);
+    setUsuarioPermissoesDireta(null);
   };
 
   const abrirModalEditar = (usuario: Garcom) => {
@@ -132,8 +179,103 @@ export function AdminUsuarios() {
     setNome(usuario.nome);
     setEmail(usuario.email || '');
     setCargo(usuario.cargo === 'admin' ? 'admin' : 'garcom');
-    setAvatar(usuario.avatar || avataresDisponiveis[0]);
+    setPermissoes(normalizarPermissoesUsuario(usuario));
+    setAvatar(usuario.avatar || AVATARES_DISPONIVEIS[0]);
     setSenha('');
+  };
+
+  const abrirModalPermissoesFormulario = () => {
+    setUsuarioPermissoesDireta(null);
+    setModalPermissoesAberto(true);
+  };
+
+  const abrirModalPermissoesDireta = (usuario: Garcom) => {
+    setUsuarioPermissoesDireta(usuario);
+    setCargoDireto(usuario.cargo === 'admin' ? 'admin' : 'garcom');
+    setPermissoesDiretas(normalizarPermissoesUsuario(usuario));
+    setModalPermissoesAberto(true);
+  };
+
+  const fecharModalPermissoes = () => {
+    if (salvandoPermissoesDiretas) return;
+    setModalPermissoesAberto(false);
+    setUsuarioPermissoesDireta(null);
+  };
+
+  const handleAlterarCargo = (novoCargo: 'admin' | 'garcom') => {
+    setCargo(novoCargo);
+    setPermissoes(obterPermissoesPadraoPorCargo(novoCargo));
+  };
+
+  const handleAlterarModuloPermissao = (modulo: ModuloPermissao, permitido: boolean) => {
+    if (usuarioPermissoesDireta) {
+      setPermissoesDiretas((prev) => ({ ...prev, [modulo]: permitido }));
+      return;
+    }
+    setPermissoes((prev) => ({ ...prev, [modulo]: permitido }));
+  };
+
+  const handleAplicarPreset = (preset: PresetPermissao) => {
+    if (usuarioPermissoesDireta) {
+      setCargoDireto(preset.cargoSugerido);
+      setPermissoesDiretas({ ...preset.permissoes });
+      return;
+    }
+    setCargo(preset.cargoSugerido);
+    setPermissoes({ ...preset.permissoes });
+  };
+
+  const handleSalvarPermissoesDiretas = async () => {
+    if (!usuarioPermissoesDireta) {
+      fecharModalPermissoes();
+      return;
+    }
+
+    if (usuarioPermissoesDireta.cargo === 'super_admin') {
+      fecharModalPermissoes();
+      return;
+    }
+
+    setSalvandoPermissoesDiretas(true);
+    try {
+      const permissoesFinais: PermissoesUsuario =
+        usuarioPermissoesDireta.id === garcomLogado?.id
+          ? { ...permissoesDiretas, equipe: true }
+          : permissoesDiretas;
+
+      await contexto.editarUsuario(usuarioPermissoesDireta.id, {
+        cargo: cargoDireto,
+        permissoes: permissoesFinais
+      });
+
+      mostrarToast(`Permissões de ${usuarioPermissoesDireta.nome} atualizadas!`, 'sucesso');
+      setModalPermissoesAberto(false);
+      setUsuarioPermissoesDireta(null);
+    } catch (error: unknown) {
+      console.error(error);
+      const msg = error instanceof Error ? error.message : 'Erro ao atualizar permissões.';
+      mostrarToast(msg, 'erro');
+    } finally {
+      setSalvandoPermissoesDiretas(false);
+    }
+  };
+
+  const persistirPermissoesPosCriacao = async (userId: string, empresaId: string) => {
+    try {
+      const chave = `tsystem_permissoes_usuarios_${empresaId}`;
+      const raw = localStorage.getItem(chave);
+      const mapa = raw ? (JSON.parse(raw) as Record<string, PermissoesUsuario>) : {};
+      mapa[userId] = permissoes;
+      localStorage.setItem(chave, JSON.stringify(mapa));
+    } catch {
+      // Ignora erro de armazenamento local
+    }
+    await supabase
+      .from('usuarios')
+      .update({ permissoes })
+      .eq('id', userId)
+      .eq('empresa_id', empresaId)
+      .then(() => null, () => null);
   };
 
   // HANDLER: CRIAR USUÁRIO
@@ -162,63 +304,42 @@ export function AdminUsuarios() {
         throw new Error('Identificador do estabelecimento não encontrado na sessão.');
       }
 
-      // 1. Tenta a RPC atômica no PostgreSQL (sem dependência externa de Edge Function)
-      const { data: rpcData, error: rpcError } = await supabase.rpc(
+      const payloadRpcBase = {
+        p_email: emailLimpo,
+        p_senha: senha,
+        p_nome: nome.trim(),
+        p_cargo: cargo,
+        p_avatar: avatar,
+        p_empresa_id: empresaAlvoId
+      };
+
+      // 1. Tenta a RPC atômica no PostgreSQL com p_permissoes (e fallback sem p_permissoes se migration pendente)
+      let { data: rpcData, error: rpcError } = await supabase.rpc(
         'admin_criar_usuario_estabelecimento',
-        {
-          p_email: emailLimpo,
-          p_senha: senha,
-          p_nome: nome.trim(),
-          p_cargo: cargo,
-          p_avatar: avatar,
-          p_empresa_id: empresaAlvoId
-        }
+        { ...payloadRpcBase, p_permissoes: permissoes }
       );
 
+      if (
+        rpcError &&
+        (rpcError.message?.includes('p_permissoes') ||
+          rpcError.code === 'PGRST202' ||
+          rpcError.message?.includes('Could not find'))
+      ) {
+        const retry = await supabase.rpc('admin_criar_usuario_estabelecimento', payloadRpcBase);
+        rpcData = retry.data;
+        rpcError = retry.error;
+      }
+
       if (!rpcError && rpcData && typeof rpcData === 'object' && 'user_id' in rpcData) {
+        const createdId = String((rpcData as { user_id: string }).user_id);
+        await persistirPermissoesPosCriacao(createdId, empresaAlvoId);
         await contexto.carregarDados(true);
         mostrarToast(`Usuário ${nome.trim()} criado com sucesso!`, 'sucesso');
         limparFormulario();
         return;
       }
 
-      // 2. Se a RPC falhou com permission denied, orienta o administrador
-      if (rpcError?.message?.includes('permission denied for function')) {
-        // Tenta fallback para Edge Function admin-auth
-        const { data: fnData, error: fnError } = await supabase.functions.invoke('admin-auth', {
-          body: {
-            action: 'createUser',
-            newEmail: emailLimpo,
-            password: senha,
-            nome: nome.trim(),
-            cargo,
-            avatar,
-            empresaId: empresaAlvoId
-          }
-        });
-
-        if (!fnError && fnData?.user?.id) {
-          const fallbackUserId = fnData.user.id as string;
-          await contexto.adicionarUsuario({
-            id: fallbackUserId,
-            nome: nome.trim(),
-            email: emailLimpo,
-            cargo,
-            avatar,
-            status: 'ativo',
-            empresaId: empresaAlvoId
-          });
-          mostrarToast(`Usuário ${nome.trim()} criado com sucesso!`, 'sucesso');
-          limparFormulario();
-          return;
-        }
-
-        throw new Error(
-          'Permissão de execução pendente na função do banco. Execute a migration SQL de permissão no Supabase SQL Editor.'
-        );
-      }
-
-      // 3. Fallback regular para Edge Function admin-auth
+      // 2. Fallback para Edge Function admin-auth
       const { data: fnData, error: fnError } = await supabase.functions.invoke('admin-auth', {
         body: {
           action: 'createUser',
@@ -227,41 +348,49 @@ export function AdminUsuarios() {
           nome: nome.trim(),
           cargo,
           avatar,
-          empresaId: empresaAlvoId
+          empresaId: empresaAlvoId,
+          permissoes
         }
       });
 
-      if (fnError || !fnData?.user?.id) {
-        let msgErro = rpcError?.message;
-        if (fnError && typeof fnError === 'object' && 'context' in fnError) {
-          try {
-            const corpo = await (fnError as { context: Response }).context.json();
-            if (corpo?.error) msgErro = corpo.error;
-            else if (corpo?.message) msgErro = corpo.message;
-          } catch {
-            msgErro = fnError.message;
-          }
-        } else if (fnError?.message) {
-          msgErro = fnError.message;
-        } else if ((fnData as { error?: string } | null)?.error) {
-          msgErro = (fnData as { error?: string }).error!;
-        }
-        throw new Error(msgErro || 'Erro ao criar usuário.');
+      if (!fnError && fnData?.user?.id) {
+        const fallbackUserId = fnData.user.id as string;
+        await contexto.adicionarUsuario({
+          id: fallbackUserId,
+          nome: nome.trim(),
+          email: emailLimpo,
+          cargo,
+          avatar,
+          status: 'ativo',
+          empresaId: empresaAlvoId,
+          permissoes
+        });
+        mostrarToast(`Usuário ${nome.trim()} criado com sucesso!`, 'sucesso');
+        limparFormulario();
+        return;
       }
 
-      const fallbackUserId = fnData.user.id as string;
-      await contexto.adicionarUsuario({
-        id: fallbackUserId,
-        nome: nome.trim(),
-        email: emailLimpo,
-        cargo,
-        avatar,
-        status: 'ativo',
-        empresaId: empresaAlvoId
-      });
+      if (rpcError?.message?.includes('permission denied for function')) {
+        throw new Error(
+          'Permissão de execução pendente na função do banco. Execute a migration SQL no Supabase SQL Editor.'
+        );
+      }
 
-      mostrarToast(`Usuário ${nome.trim()} criado com sucesso!`, 'sucesso');
-      limparFormulario();
+      let msgErro = rpcError?.message;
+      if (fnError && typeof fnError === 'object' && 'context' in fnError) {
+        try {
+          const corpo = await (fnError as { context: Response }).context.json();
+          if (corpo?.error) msgErro = corpo.error;
+          else if (corpo?.message) msgErro = corpo.message;
+        } catch {
+          msgErro = fnError.message;
+        }
+      } else if (fnError?.message) {
+        msgErro = fnError.message;
+      } else if ((fnData as { error?: string } | null)?.error) {
+        msgErro = (fnData as { error?: string }).error!;
+      }
+      throw new Error(msgErro || 'Erro ao criar usuário.');
     } catch (error: unknown) {
       console.error(error);
       if (error instanceof Error) {
@@ -278,7 +407,7 @@ export function AdminUsuarios() {
     }
   };
 
-  // HANDLER: SALVAR EDIÇÃO GERAL
+  // HANDLER: SALVAR EDIÇÃO GERAL E PERMISSÕES
   const handleSalvarEdicao = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!usuarioEditando) return;
@@ -295,14 +424,22 @@ export function AdminUsuarios() {
 
     try {
       const emailFinal = email.trim().toLowerCase();
+      const ehSuperAdminAlvo = usuarioEditando.cargo === 'super_admin';
+      const permissoesFinais: PermissoesUsuario | undefined = ehSuperAdminAlvo
+        ? undefined
+        : usuarioEditando.id === garcomLogado?.id
+          ? { ...permissoes, equipe: true }
+          : permissoes;
+
       await contexto.editarUsuario(usuarioEditando.id, {
         nome: nome.trim(),
         email: emailFinal,
-        cargo: usuarioEditando.cargo === 'super_admin' ? 'super_admin' : cargo,
-        avatar
+        cargo: ehSuperAdminAlvo ? 'super_admin' : cargo,
+        avatar,
+        ...(permissoesFinais ? { permissoes: permissoesFinais } : {})
       });
 
-      mostrarToast(`Perfil de ${nome.trim()} atualizado com sucesso.`, 'sucesso');
+      mostrarToast(`Perfil e permissões de ${nome.trim()} atualizados.`, 'sucesso');
       limparFormulario();
     } catch (error: unknown) {
       console.error(error);
@@ -319,7 +456,6 @@ export function AdminUsuarios() {
     const emailAlvo = email.trim().toLowerCase();
     setLoading(true);
     try {
-      // Se o e-mail digitado for diferente do original, salva e sincroniza no auth.users antes do envio
       if (emailAlvo !== (usuarioEditando.email || '').trim().toLowerCase()) {
         await contexto.editarUsuario(usuarioEditando.id, {
           nome: nome.trim(),
@@ -358,7 +494,10 @@ export function AdminUsuarios() {
       });
 
       setUsuarioEditando({ ...usuarioEditando, status: novoStatus });
-      mostrarToast(`Usuário ${novoStatus === 'bloqueado' ? 'bloqueado' : 'desbloqueado'} com sucesso!`, 'sucesso');
+      mostrarToast(
+        `Usuário ${novoStatus === 'bloqueado' ? 'bloqueado' : 'desbloqueado'} com sucesso!`,
+        'sucesso'
+      );
     } catch (error) {
       console.error(error);
       mostrarToast('Erro ao alterar status do usuário.', 'erro');
@@ -394,11 +533,36 @@ export function AdminUsuarios() {
     });
   };
 
+  const ehSuperAdminEmEdicao = usuarioEditando?.cargo === 'super_admin';
+  const bloquearEdicaoSuperAdmin =
+    ehSuperAdminEmEdicao && garcomLogado?.cargo !== 'super_admin';
+
+  const totalModulosCatalogo = CATALOGO_PERMISSOES.length;
+  const modulosAtivosFormulario = CATALOGO_PERMISSOES.filter((m) => permissoes[m.id]);
+  const qtdAtivasFormulario = contarPermissoesAtivas(permissoes);
+
+  const permissoesNoModal = usuarioPermissoesDireta ? permissoesDiretas : permissoes;
+  const qtdAtivasModal = contarPermissoesAtivas(permissoesNoModal);
+  const nomeAlvoModalPermissoes = usuarioPermissoesDireta
+    ? usuarioPermissoesDireta.nome
+    : usuarioEditando
+      ? nome.trim() || usuarioEditando.nome
+      : nome.trim() || 'Novo Colaborador';
+  const ehSuperAdminModalPermissoes =
+    usuarioPermissoesDireta?.cargo === 'super_admin' ||
+    (!usuarioPermissoesDireta && ehSuperAdminEmEdicao);
+  const protegerPropriaContaModalPermissoes = usuarioPermissoesDireta
+    ? usuarioPermissoesDireta.id === garcomLogado?.id
+    : usuarioEditando?.id === garcomLogado?.id;
+  const modulosNaoContratados = new Set<ModuloPermissao>(
+    Array.from(MODULOS_ADICIONAIS).filter((mod) => !contexto.moduloContratado(mod))
+  );
+
   return (
-    <div className="min-h-dvh w-full bg-slate-50 selection:bg-indigo-200 selection:text-indigo-900 text-slate-800 flex flex-col relative pt-20 md:pt-24 md:pl-18 pb-28 font-sans">
+    <div className="min-h-dvh w-full bg-slate-50 selection:bg-emerald-200 selection:text-emerald-950 text-slate-800 flex flex-col relative pt-20 md:pt-24 md:pl-18 pb-28 md:pb-14 font-sans overflow-x-hidden">
       {/* NOTIFICAÇÃO FLUTUANTE */}
       {toast && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-top-4 duration-300 w-11/12 max-w-sm flex justify-center">
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-70 animate-in fade-in slide-in-from-top-4 duration-300 w-11/12 max-w-sm flex justify-center">
           <div
             className={`px-5 py-3.5 rounded-2xl shadow-xl border backdrop-blur-xl flex items-center gap-3 text-xs sm:text-sm font-semibold tracking-tight ${
               toast.tipo === 'sucesso'
@@ -420,136 +584,191 @@ export function AdminUsuarios() {
       <Header />
 
       {/* CONTEÚDO PRINCIPAL */}
-      <main className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 md:mt-8 relative z-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-          {/* LADO ESQUERDO: FORMULÁRIO DE CRIAÇÃO */}
-          <section className="lg:col-span-5 bg-white p-5 sm:p-6 md:p-8 rounded-3xl shadow-xs border border-slate-200">
-            <div className="flex flex-col gap-6 mb-6">
-              <div className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-2xl bg-slate-50 text-fuchsia-800 flex items-center justify-center shrink-0 border border-slate-100">
-                  <LucideIcons.UserPlus size={20} strokeWidth={1.5} />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Novo Usuário</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">Cadastre um colaborador para sua equipe</p>
-                </div>
+      <main className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-3 md:mt-6 relative z-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* LADO ESQUERDO: FORMULÁRIO DE CRIAÇÃO + CONTROLE DE PERMISSÕES */}
+          <section className="lg:col-span-6 xl:col-span-6 bg-white p-5 sm:p-6 md:p-7 rounded-3xl shadow-xs border border-slate-200">
+            <div className="flex items-center gap-3.5 mb-5 pb-4 border-b border-slate-100">
+              <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200/70">
+                <LucideIcons.UserPlus size={20} strokeWidth={1.8} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider truncate">
+                  Novo Colaborador
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5 truncate">
+                  Crie o acesso e escolha exatamente quais áreas ele pode usar
+                </p>
               </div>
             </div>
 
             <form onSubmit={handleCriarUsuario} className="space-y-4">
-              {/* Avatar Selector */}
-              <div>
-                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-2 pl-1">
-                  Avatar de Perfil
-                </label>
-                <SeletorAvatarDropdown avatarAtual={avatar} setAvatar={setAvatar} opcoes={avataresDisponiveis} />
-              </div>
-
-              {/* Nome */}
-              <div>
-                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
-                  Nome do usuário
-                </label>
-                <div className="relative">
-                  <LucideIcons.User size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Ex: Carlos Silva"
-                    value={nome}
-                    onChange={(e) => setNome(e.target.value)}
-                    className="w-full bg-slate-50 h-11 pl-11 pr-4 rounded-full outline-none focus:border-slate-400 focus:bg-white focus:ring-4 focus:ring-slate-100 font-medium text-sm uppercase text-slate-700 border border-slate-200 transition-all placeholder:text-slate-400"
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* Email */}
-              <div>
-                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
-                  E-mail Corporativo
-                </label>
-                <div className="relative">
-                  <LucideIcons.Mail size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="email"
-                    placeholder="colaborador@praia.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-slate-50 h-11 pl-11 pr-4 rounded-full outline-none focus:border-slate-400 focus:bg-white focus:ring-4 focus:ring-slate-100 font-medium text-sm text-slate-700 border border-slate-200 transition-all placeholder:text-slate-400"
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* Senha e Cargo */}
-              <div className="flex flex-col sm:flex-row gap-4">
-                <div className="flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-center">
+                {/* Avatar Selector */}
+                <div>
                   <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
-                    Senha de Acesso
+                    Avatar
+                  </label>
+                  <SeletorAvatarDropdown
+                    avatarAtual={avatar}
+                    setAvatar={setAvatar}
+                    opcoes={AVATARES_DISPONIVEIS}
+                  />
+                </div>
+
+                {/* Nome */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                    Nome do usuário *
                   </label>
                   <div className="relative">
-                    <LucideIcons.Lock size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <LucideIcons.User
+                      size={15}
+                      className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Ex: Carlos Silva"
+                      value={nome}
+                      onChange={(e) => setNome(e.target.value)}
+                      className="w-full bg-slate-50 h-11 pl-11 pr-4 rounded-2xl outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 font-medium text-sm uppercase text-slate-800 border border-slate-200 transition-all placeholder:text-slate-400"
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* E-mail e Senha */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                    E-mail de acesso *
+                  </label>
+                  <div className="relative">
+                    <LucideIcons.Mail
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
+                    <input
+                      type="email"
+                      placeholder="colaborador@praia.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full bg-slate-50 h-11 pl-10 pr-3.5 rounded-2xl outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 font-medium text-sm text-slate-800 border border-slate-200 transition-all placeholder:text-slate-400"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                    Senha inicial *
+                  </label>
+                  <div className="relative">
+                    <LucideIcons.Lock
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                    />
                     <input
                       type={mostrarSenha ? 'text' : 'password'}
                       placeholder="Mín. 6 dígitos"
                       value={senha}
                       onChange={(e) => setSenha(e.target.value)}
                       minLength={6}
-                      className="w-full bg-slate-50 h-11 pl-11 pr-11 rounded-2xl outline-none focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100 font-medium text-sm text-slate-800 border border-slate-200 transition-all placeholder:text-slate-400"
+                      className="w-full bg-slate-50 h-11 pl-10 pr-10 rounded-2xl outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 font-medium text-sm text-slate-800 border border-slate-200 transition-all placeholder:text-slate-400"
                       required
                     />
                     <button
                       type="button"
                       onClick={() => setMostrarSenha(!mostrarSenha)}
+                      aria-label={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors bg-white w-7 h-7 rounded-full flex items-center justify-center shadow-xs cursor-pointer"
                     >
                       {mostrarSenha ? <LucideIcons.EyeOff size={13} /> : <LucideIcons.Eye size={13} />}
                     </button>
                   </div>
                 </div>
+              </div>
 
-                <div className="flex-1">
-                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
-                    Permissão
-                  </label>
-                  <div className="flex gap-1.5 bg-slate-50 p-1 rounded-2xl border border-slate-200 h-11 items-center">
-                    <button
-                      type="button"
-                      onClick={() => setCargo('garcom')}
-                      className={`flex-1 h-9 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                        cargo === 'garcom'
-                          ? 'bg-white text-slate-800 shadow-xs border border-slate-200'
-                          : 'text-slate-400 hover:text-slate-600'
-                      }`}
-                    >
-                      Garçom
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCargo('admin')}
-                      className={`flex-1 h-9 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                        cargo === 'admin'
-                          ? 'bg-indigo-50 text-indigo-700 shadow-xs border border-indigo-200'
-                          : 'text-slate-400 hover:text-slate-600'
-                      }`}
-                    >
-                      Admin
-                    </button>
-                  </div>
+              {/* Perfil Base */}
+              <div>
+                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                  Perfil base
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-2xl border border-slate-200/80 h-11 items-center">
+                  <button
+                    type="button"
+                    onClick={() => handleAlterarCargo('garcom')}
+                    className={`h-9 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                      cargo === 'garcom'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Colaborador / Garçom
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAlterarCargo('admin')}
+                    className={`h-9 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                      cargo === 'admin'
+                        ? 'bg-emerald-700 text-white shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Administrador
+                  </button>
                 </div>
+              </div>
+
+              {/* Botão Minimalista: Permissões */}
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={abrirModalPermissoesFormulario}
+                  className="group w-full p-3.5 rounded-2xl bg-slate-50/80 hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-300 transition-all duration-200 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/90 group-hover:border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0 shadow-2xs transition-transform duration-200 group-hover:scale-105">
+                      <LucideIcons.ShieldCheck size={17} strokeWidth={1.9} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                          Permissões
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/90 text-[10px] font-semibold text-slate-600 tabular-nums">
+                          {qtdAtivasFormulario === totalModulosCatalogo
+                            ? 'Acesso Total'
+                            : `${qtdAtivasFormulario} de ${totalModulosCatalogo}`}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                        {modulosAtivosFormulario.length === 0
+                          ? 'Nenhuma área liberada'
+                          : modulosAtivosFormulario.map((m) => m.tituloCurto).join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="h-8 px-3 rounded-full bg-white border border-slate-200/90 group-hover:border-emerald-300 group-hover:bg-emerald-700 group-hover:text-white text-slate-600 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all duration-200 shrink-0 shadow-2xs">
+                    <LucideIcons.SlidersHorizontal size={12} />
+                    <span>Definir</span>
+                  </span>
+                </button>
               </div>
 
               {/* Botão Salvar */}
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full mt-4 bg-slate-900 hover:bg-slate-800 shadow-md text-white font-bold h-11 rounded-full uppercase tracking-wider transition-all active:scale-95 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-full mt-2 bg-slate-900 hover:bg-slate-800 shadow-md text-white font-bold h-11 rounded-2xl uppercase tracking-wider transition-all active:scale-95 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {loading ? (
                   <LucideIcons.Loader2 size={18} className="animate-spin" />
                 ) : (
                   <>
-                    <LucideIcons.Check size={18} strokeWidth={2.5} />
+                    <LucideIcons.Check size={17} strokeWidth={2.5} />
                     <span>Confirmar Cadastro</span>
                   </>
                 )}
@@ -558,72 +777,131 @@ export function AdminUsuarios() {
           </section>
 
           {/* LADO DIREITO: LISTA DA EQUIPE */}
-          <section className="lg:col-span-7">
-            <div className="flex items-center justify-between mb-5 px-2">
-              <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-2">
+          <section className="lg:col-span-6 xl:col-span-6">
+            <div className="flex items-center justify-between mb-4 px-1">
+              <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
                 Membros da Equipe
               </h2>
-              <span className="text-xs font-bold bg-white border border-slate-200 text-slate-600 px-3 py-1 rounded-full uppercase tracking-wider shadow-xs">
-                {contexto.usuarios.length} {contexto.usuarios.length === 1 ? 'Usuário' : 'Usuários'}
+              <span className="text-xs font-semibold bg-white border border-slate-200 text-slate-600 px-3 py-1 rounded-full uppercase tracking-wider shadow-2xs">
+                {contexto.usuarios.length}{' '}
+                {contexto.usuarios.length === 1 ? 'Usuário' : 'Usuários'}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
               {contexto.usuarios.map((u) => {
                 const isBloqueado = u.status === 'bloqueado';
+                const permsUsuario = normalizarPermissoesUsuario(u);
+                const modulosAtivos = CATALOGO_PERMISSOES.filter((m) => permsUsuario[m.id]);
+                const acessoTotal = modulosAtivos.length === CATALOGO_PERMISSOES.length;
+
                 return (
-                  <button
+                  <div
                     key={u.id}
-                    type="button"
-                    onClick={() => abrirModalEditar(u)}
-                    className={`group w-full bg-white p-3.5 rounded-3xl flex items-center justify-between shadow-xs border hover:shadow-md active:scale-95 transition-all duration-300 text-left cursor-pointer ${
-                      isBloqueado ? 'border-rose-200 opacity-70' : 'border-slate-200 hover:border-slate-300'
+                    className={`w-full bg-white p-4 rounded-3xl flex flex-col justify-between gap-3 shadow-xs border transition-all duration-200 ${
+                      isBloqueado
+                        ? 'border-rose-200 opacity-75'
+                        : 'border-slate-200 hover:border-emerald-300 hover:shadow-md'
                     }`}
                   >
-                    <div className="flex items-center gap-3.5 min-w-0 relative">
-                      {isBloqueado && (
-                        <div
-                          className="absolute -top-1 -left-1 w-3 h-3 bg-rose-500 rounded-full border-2 border-white z-10"
-                          title="Usuário Bloqueado"
+                    <button
+                      type="button"
+                      onClick={() => abrirModalEditar(u)}
+                      className="group w-full flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-transform"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 relative">
+                        {isBloqueado && (
+                          <div
+                            className="absolute -top-1 -left-1 w-3 h-3 bg-rose-500 rounded-full border-2 border-white z-10"
+                            title="Usuário Bloqueado"
+                          />
+                        )}
+                        <AvatarUsuario
+                          avatar={u.avatar}
+                          nome={u.nome}
+                          className={`w-11 h-11 rounded-full border shrink-0 group-hover:scale-105 transition-transform duration-200 ${
+                            isBloqueado
+                              ? 'bg-rose-50 border-rose-100 grayscale'
+                              : 'bg-slate-50 border-slate-100'
+                          }`}
+                          emojiClassName="text-2xl"
                         />
-                      )}
-                      <AvatarUsuario
-                        avatar={u.avatar}
-                        nome={u.nome}
-                        className={`w-11 h-11 rounded-full border group-hover:scale-105 transition-transform duration-300 ${
-                          isBloqueado ? 'bg-rose-50 border-rose-100 grayscale' : 'bg-slate-50 border-slate-100'
-                        }`}
-                        emojiClassName="text-2xl"
-                      />
-                      <div className="flex flex-col min-w-0 pr-2">
-                        <p
-                          className={`font-semibold text-sm uppercase tracking-tight truncate ${
-                            isBloqueado ? 'text-rose-900 line-through' : 'text-slate-800'
-                          }`}
-                        >
-                          {u.nome}
-                        </p>
-                        <span
-                          className={`w-max text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md mt-1 border ${
-                            (u.cargo === 'admin' || u.cargo === 'super_admin') && !isBloqueado
-                              ? 'bg-indigo-50 text-indigo-700 border-indigo-100'
-                              : 'bg-slate-100 text-slate-500 border-slate-200'
-                          }`}
-                        >
-                          {isBloqueado
-                            ? 'Bloqueado'
-                            : u.cargo === 'super_admin'
-                            ? 'Super Admin'
-                            : u.cargo === 'admin'
-                            ? 'Admin'
-                            : 'Garçom'}
-                        </span>
+                        <div className="flex flex-col min-w-0">
+                          <p
+                            className={`font-semibold text-sm uppercase tracking-tight truncate ${
+                              isBloqueado ? 'text-rose-900 line-through' : 'text-slate-900'
+                            }`}
+                          >
+                            {u.nome}
+                          </p>
+                          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                            <span
+                              className={`w-max text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                                isBloqueado
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : u.cargo === 'super_admin' || u.cargo === 'admin'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {isBloqueado
+                                ? 'Bloqueado'
+                                : u.cargo === 'super_admin'
+                                  ? 'Super Admin'
+                                  : u.cargo === 'admin'
+                                    ? 'Admin'
+                                    : 'Colaborador'}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                    <div className="w-9 h-9 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-400 group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-colors shrink-0 border border-slate-100">
-                      <LucideIcons.Pencil size={15} strokeWidth={2} />
-                    </div>
-                  </button>
+
+                      <div className="w-8 h-8 rounded-xl bg-slate-50 flex items-center justify-center text-slate-400 group-hover:bg-slate-900 group-hover:text-white transition-colors shrink-0 border border-slate-100">
+                        <LucideIcons.Pencil size={13} strokeWidth={2} />
+                      </div>
+                    </button>
+
+                    {/* Resumo clicável: abre diretamente o Modal de Permissões */}
+                    <button
+                      type="button"
+                      onClick={() => abrirModalPermissoesDireta(u)}
+                      className="group/perm pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 w-full text-left cursor-pointer"
+                    >
+                      <div className="flex flex-wrap items-center gap-1 min-w-0">
+                        {acessoTotal ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[10px] font-semibold">
+                            <LucideIcons.ShieldCheck size={10} />
+                            <span>Acesso completo</span>
+                          </span>
+                        ) : modulosAtivos.length === 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200/70 text-[10px] font-medium">
+                            Sem permissões
+                          </span>
+                        ) : (
+                          <>
+                            {modulosAtivos.slice(0, 3).map((m) => (
+                              <span
+                                key={m.id}
+                                className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-medium"
+                              >
+                                {m.tituloCurto}
+                              </span>
+                            ))}
+                            {modulosAtivos.length > 3 && (
+                              <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 text-[10px] font-semibold">
+                                +{modulosAtivos.length - 3}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      <span className="text-[10px] font-semibold text-slate-400 group-hover/perm:text-emerald-700 inline-flex items-center gap-1 shrink-0 transition-colors">
+                        <span>Permissões</span>
+                        <LucideIcons.ChevronRight size={12} />
+                      </span>
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -631,170 +909,384 @@ export function AdminUsuarios() {
         </div>
       </main>
 
-      {/* MODAL DE EDIÇÃO */}
+      {/* MODAL DE EDIÇÃO HORIZONTAL (DESKTOP) / COMPACTO (MOBILE) */}
       {usuarioEditando && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="absolute inset-0" onClick={() => setUsuarioEditando(null)} />
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
+          <div className="absolute inset-0" onClick={() => !loading && limparFormulario()} />
 
-          <div className="bg-white rounded-3xl w-full max-w-sm p-6 sm:p-7 shadow-2xl relative animate-in zoom-in-95 duration-200 flex flex-col">
-            <div className="flex justify-between items-center mb-6 border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Editar Perfil</h3>
-                <p className="text-xs text-slate-400 mt-0.5">{usuarioEditando.nome}</p>
+          <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-lg md:max-w-xl shadow-2xl border border-slate-200 relative animate-in zoom-in-95 duration-200 max-h-[85dvh] flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <AvatarUsuario
+                  avatar={avatar}
+                  nome={nome}
+                  className="w-10 h-10 rounded-full bg-slate-50 border border-slate-200 shrink-0"
+                  emojiClassName="text-xl"
+                />
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                    Editar Usuário
+                  </h3>
+                  <p className="text-xs text-slate-400 truncate">{usuarioEditando.nome}</p>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => setUsuarioEditando(null)}
-                className="w-8 h-8 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+                onClick={() => !loading && limparFormulario()}
+                aria-label="Fechar"
+                className="w-8 h-8 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
               >
                 <LucideIcons.X size={16} strokeWidth={2} />
               </button>
             </div>
 
-            <form onSubmit={handleSalvarEdicao} className="space-y-4">
-              <div className="flex justify-center -mt-2 mb-2">
-                <SeletorAvatarDropdown
-                  avatarAtual={avatar}
-                  setAvatar={setAvatar}
-                  opcoes={avataresDisponiveis}
-                />
-              </div>
-
-              {/* Nome */}
-              <div>
-                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1 pl-1">
-                  Nome
-                </label>
-                <div className="relative">
-                  <LucideIcons.User size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={nome}
-                    onChange={(e) => setNome(e.target.value)}
-                    className="w-full bg-slate-50 h-10 pl-11 pr-4 rounded-full outline-none uppercase focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100 font-medium text-sm text-slate-800 border border-slate-200 transition-all"
-                    required
+            <form onSubmit={handleSalvarEdicao} className="flex flex-col flex-1 min-h-0">
+              <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
+                <div className="flex items-center gap-3">
+                  <SeletorAvatarDropdown
+                    avatarAtual={avatar}
+                    setAvatar={setAvatar}
+                    opcoes={AVATARES_DISPONIVEIS}
                   />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-700">Avatar de perfil</p>
+                    <p className="text-[11px] text-slate-400">Toque para alterar o ícone</p>
+                  </div>
                 </div>
-              </div>
 
-              {/* E-mail */}
-              <div>
-                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1 pl-1">
-                  E-mail Corporativo
-                </label>
-                <div className="relative">
-                  <LucideIcons.Mail size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-slate-50 h-10 pl-11 pr-4 rounded-full outline-none font-medium text-sm text-slate-800 border border-slate-200 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100 transition-all"
-                    required
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                      Nome *
+                    </label>
+                    <div className="relative">
+                      <LucideIcons.User
+                        size={15}
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                      />
+                      <input
+                        type="text"
+                        value={nome}
+                        onChange={(e) => setNome(e.target.value)}
+                        disabled={bloquearEdicaoSuperAdmin}
+                        className="w-full bg-slate-50 h-10 pl-10 pr-3.5 rounded-xl outline-none uppercase focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 font-medium text-sm text-slate-800 border border-slate-200 transition-all disabled:opacity-60"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                      E-mail de acesso *
+                    </label>
+                    <div className="relative">
+                      <LucideIcons.Mail
+                        size={15}
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                      />
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        disabled={bloquearEdicaoSuperAdmin}
+                        className="w-full bg-slate-50 h-10 pl-10 pr-3.5 rounded-xl outline-none font-medium text-sm text-slate-800 border border-slate-200 focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100 transition-all disabled:opacity-60"
+                        required
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              {/* Permissão */}
-              <div>
-                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1 pl-1">
-                  Acesso
-                </label>
-                {usuarioEditando.cargo === 'super_admin' ? (
-                  <div className="flex items-center justify-center gap-1.5 bg-indigo-50 p-2 rounded-full border border-indigo-200 h-10 text-indigo-700 text-xs font-bold uppercase tracking-wider">
-                    <LucideIcons.ShieldCheck size={15} />
-                    <span>Super Admin</span>
+                <div>
+                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                    Perfil base
+                  </label>
+                  {ehSuperAdminEmEdicao ? (
+                    <div className="flex items-center justify-center gap-1.5 bg-emerald-50 p-2 rounded-xl border border-emerald-200 h-10 text-emerald-700 text-xs font-bold uppercase tracking-wider">
+                      <LucideIcons.ShieldCheck size={15} />
+                      <span>Super Admin</span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 h-10 items-center">
+                      <button
+                        type="button"
+                        onClick={() => handleAlterarCargo('garcom')}
+                        className={`h-8 rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                          cargo === 'garcom'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-700'
+                        }`}
+                      >
+                        Colaborador
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAlterarCargo('admin')}
+                        className={`h-8 rounded-lg text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                          cargo === 'admin'
+                            ? 'bg-emerald-700 text-white shadow-xs'
+                            : 'text-slate-500 hover:text-slate-700'
+                        }`}
+                      >
+                        Admin
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Botão Permissões dentro do Editar Usuário */}
+                {ehSuperAdminEmEdicao ? (
+                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5 space-y-1">
+                    <div className="flex items-center gap-2 text-emerald-800 font-semibold text-xs">
+                      <LucideIcons.ShieldCheck size={16} />
+                      <span>Acesso Irrestrito (Super Admin)</span>
+                    </div>
+                    <p className="text-xs text-emerald-700/80 leading-relaxed">
+                      Contas Super Admin possuem acesso total a todos os módulos do sistema.
+                    </p>
                   </div>
                 ) : (
-                  <div className="flex gap-1.5 bg-slate-50 p-1 rounded-full border border-slate-200 h-10 items-center">
+                  <button
+                    type="button"
+                    onClick={abrirModalPermissoesFormulario}
+                    className="group w-full p-3.5 rounded-2xl bg-slate-50/80 hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-300 transition-all duration-200 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/90 group-hover:border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0 shadow-2xs">
+                        <LucideIcons.ShieldCheck size={17} strokeWidth={1.9} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                            Permissões
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/90 text-[10px] font-semibold text-slate-600 tabular-nums">
+                            {qtdAtivasFormulario === totalModulosCatalogo
+                              ? 'Acesso Total'
+                              : `${qtdAtivasFormulario} de ${totalModulosCatalogo}`}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {modulosAtivosFormulario.length === 0
+                            ? 'Nenhuma área liberada'
+                            : modulosAtivosFormulario.map((m) => m.tituloCurto).join(' · ')}
+                        </p>
+                      </div>
+                    </div>
+
+                    <span className="h-8 px-3 rounded-full bg-white border border-slate-200/90 group-hover:border-emerald-300 group-hover:bg-emerald-700 group-hover:text-white text-slate-600 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all duration-200 shrink-0 shadow-2xs">
+                      <LucideIcons.SlidersHorizontal size={12} />
+                      <span>Gerenciar</span>
+                    </span>
+                  </button>
+                )}
+
+                {!bloquearEdicaoSuperAdmin && (
+                  <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setCargo('garcom')}
-                      className={`flex-1 h-8 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                        cargo === 'garcom'
-                          ? 'bg-white text-slate-800 shadow-xs border border-slate-200'
-                          : 'text-slate-400 hover:text-slate-600'
-                      }`}
+                      onClick={handleResetarSenha}
+                      disabled={loading}
+                      className="flex-1 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 h-9 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer disabled:opacity-50"
                     >
-                      Garçom
+                      <LucideIcons.Key size={13} strokeWidth={2.3} />
+                      <span>Reset Senha</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setCargo('admin')}
-                      className={`flex-1 h-8 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                        cargo === 'admin'
-                          ? 'bg-indigo-50 text-indigo-700 shadow-xs border border-indigo-200'
-                          : 'text-slate-400 hover:text-slate-600'
-                      }`}
-                    >
-                      Admin
-                    </button>
+                    {garcomLogado?.id !== usuarioEditando.id && !ehSuperAdminEmEdicao && (
+                      <button
+                        type="button"
+                        onClick={handleToggleBloqueio}
+                        disabled={loading}
+                        className={`flex-1 border h-9 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer disabled:opacity-50 ${
+                          usuarioEditando.status === 'bloqueado'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                            : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                        }`}
+                      >
+                        {usuarioEditando.status === 'bloqueado' ? (
+                          <>
+                            <LucideIcons.Unlock size={13} strokeWidth={2.3} />
+                            <span>Desbloquear</span>
+                          </>
+                        ) : (
+                          <>
+                            <LucideIcons.Lock size={13} strokeWidth={2.3} />
+                            <span>Bloquear</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
-              {/* Ações Rápidas (Segurança) */}
-              <div className="pt-2 flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleResetarSenha}
-                  disabled={loading}
-                  className="flex-1 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 h-9 rounded-full text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer disabled:opacity-50"
-                >
-                  <LucideIcons.Key size={13} strokeWidth={2.5} />
-                  <span>Reset Senha</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleBloqueio}
-                  disabled={loading}
-                  className={`flex-1 border h-9 rounded-full text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer disabled:opacity-50 ${
-                    usuarioEditando.status === 'bloqueado'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-600 hover:bg-emerald-100'
-                      : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
-                  }`}
-                >
-                  {usuarioEditando.status === 'bloqueado' ? (
-                    <>
-                      <LucideIcons.Unlock size={13} strokeWidth={2.5} />
-                      <span>Desbloquear</span>
-                    </>
-                  ) : (
-                    <>
-                      <LucideIcons.Lock size={13} strokeWidth={2.5} />
-                      <span>Bloquear</span>
-                    </>
+              {/* Rodapé fixo do modal */}
+              <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div>
+                  {garcomLogado?.id !== usuarioEditando.id && !ehSuperAdminEmEdicao && (
+                    <button
+                      type="button"
+                      onClick={() => excluirUsuario(usuarioEditando.id, usuarioEditando.nome)}
+                      className="h-9 px-3 bg-white text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer"
+                      title="Excluir Usuário Permanentemente"
+                    >
+                      <LucideIcons.Trash2 size={14} />
+                      <span>Excluir</span>
+                    </button>
                   )}
-                </button>
-              </div>
+                </div>
 
-              {/* Salvar / Excluir */}
-              <div className="pt-3 mt-2 border-t border-slate-100 flex gap-2.5">
-                {garcomLogado?.id !== usuarioEditando.id && (
+                <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
                   <button
                     type="button"
-                    onClick={() => excluirUsuario(usuarioEditando.id, usuarioEditando.nome)}
-                    className="w-10 h-10 bg-white text-rose-700 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-full flex items-center justify-center transition-all shrink-0 active:scale-95 cursor-pointer"
-                    title="Excluir Usuário Permanentemente"
+                    disabled={loading}
+                    onClick={limparFormulario}
+                    className="h-9 px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-xs font-medium transition-colors cursor-pointer"
                   >
-                    <LucideIcons.Trash2 size={16} />
+                    Cancelar
                   </button>
-                )}
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="flex-1 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 shadow-md text-white font-bold h-10 rounded-full uppercase tracking-wider transition-all active:scale-95 text-xs flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {loading ? (
-                    <LucideIcons.Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <>
-                      <LucideIcons.Save size={15} />
-                      <span>Salvar Alterações</span>
-                    </>
+                  {!bloquearEdicaoSuperAdmin && (
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="h-9 px-5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 shadow-sm text-white font-semibold rounded-xl transition-all active:scale-95 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {loading ? (
+                        <LucideIcons.Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <>
+                          <LucideIcons.Save size={14} />
+                          <span>Salvar Alterações</span>
+                        </>
+                      )}
+                    </button>
                   )}
-                </button>
+                </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DEDICADO: PERMISSÕES */}
+      {modalPermissoesAberto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="titulo-modal-permissoes"
+          className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-5 bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-200 font-sans"
+        >
+          <div className="absolute inset-0" onClick={fecharModalPermissoes} />
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-[92vw] sm:max-w-lg md:max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200/90 max-h-[85dvh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+          >
+            {/* Cabeçalho fixo */}
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
+                  <LucideIcons.ShieldCheck size={18} strokeWidth={1.9} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3
+                      id="titulo-modal-permissoes"
+                      className="text-sm sm:text-base font-bold text-slate-900 truncate"
+                    >
+                      Permissões
+                    </h3>
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200/80 tabular-nums shrink-0">
+                      {qtdAtivasModal} de {totalModulosCatalogo}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 truncate mt-0.5">
+                    {nomeAlvoModalPermissoes}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={salvandoPermissoesDiretas}
+                onClick={fecharModalPermissoes}
+                aria-label="Fechar permissões"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <LucideIcons.X size={15} strokeWidth={2} />
+              </button>
+            </div>
+
+            {/* Corpo rolável */}
+            <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0">
+              {ehSuperAdminModalPermissoes ? (
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-1.5">
+                  <div className="flex items-center gap-2 text-emerald-800 font-semibold text-xs">
+                    <LucideIcons.ShieldCheck size={16} />
+                    <span>Acesso Irrestrito (Super Admin)</span>
+                  </div>
+                  <p className="text-xs text-emerald-700/85 leading-relaxed">
+                    Contas Super Admin possuem acesso total a todos os módulos operacionais, administrativos e painel master da plataforma.
+                  </p>
+                </div>
+              ) : (
+                <MatrizPermissoesUsuario
+                  ocultarCabecalho
+                  permissoes={permissoesNoModal}
+                  onAlterarModulo={handleAlterarModuloPermissao}
+                  onAplicarPreset={handleAplicarPreset}
+                  protegerPropriaEquipe={protegerPropriaContaModalPermissoes}
+                  modulosNaoContratados={modulosNaoContratados}
+                />
+              )}
+            </div>
+
+            {/* Rodapé fixo */}
+            <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
+              <span className="text-[11px] text-slate-400 hidden sm:inline">
+                {usuarioPermissoesDireta
+                  ? 'As alterações serão aplicadas imediatamente ao salvar.'
+                  : 'As permissões selecionadas serão salvas junto com o usuário.'}
+              </span>
+
+              <div className="flex items-center gap-2 ml-auto">
+                {usuarioPermissoesDireta && !ehSuperAdminModalPermissoes ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={salvandoPermissoesDiretas}
+                      onClick={fecharModalPermissoes}
+                      className="h-9 px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={salvandoPermissoesDiretas}
+                      onClick={handleSalvarPermissoesDiretas}
+                      className="h-9 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {salvandoPermissoesDiretas ? (
+                        <LucideIcons.Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <>
+                          <LucideIcons.Check size={14} strokeWidth={2.5} />
+                          <span>Salvar Permissões</span>
+                        </>
+                      )}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={fecharModalPermissoes}
+                    className="h-9 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <LucideIcons.Check size={14} strokeWidth={2.5} />
+                    <span>Concluir</span>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

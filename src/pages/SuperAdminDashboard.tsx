@@ -28,6 +28,7 @@ import {
 } from '../utils/configuracoesSaaS';
 import { ModalConfirmacao, type TipoModalConfirmacao } from '../components/ModalConfirmacao';
 import { AvatarUsuario } from '../components/AvatarUsuario';
+import { PainelModulosEmpresa } from '../components/PainelModulosEmpresa';
 import {
   carregarFaturasGeradasBancoEmpresa,
   excluirFaturaNaoPaga,
@@ -47,6 +48,8 @@ interface EmpresaMaster {
   telefone?: string;
   nome_exibicao?: string | null;
   email_contato?: string | null;
+  modulos_ativos?: string[];
+  valor_modulos_mensal?: number;
 }
 
 interface DBUsuario {
@@ -232,7 +235,7 @@ export function SuperAdminDashboard() {
   const [editDocumento, setEditDocumento] = useState<string>('');
   const [editTelefone, setEditTelefone] = useState<string>('');
   const [editEmailContato, setEditEmailContato] = useState<string>('');
-  const [abaEdicaoEmpresa, setAbaEdicaoEmpresa] = useState<'dados' | 'licenca'>('dados');
+  const [abaEdicaoEmpresa, setAbaEdicaoEmpresa] = useState<'dados' | 'licenca' | 'modulos'>('dados');
   const [erroEdicaoEmpresa, setErroEdicaoEmpresa] = useState<string>('');
   const [loadingEdicao, setLoadingEdicao] = useState<boolean>(false);
   const [faturasClienteEdicao, setFaturasClienteEdicao] = useState<FaturaAssinatura[]>([]);
@@ -1571,7 +1574,8 @@ export function SuperAdminDashboard() {
       const valor = typeof curr.valor_mensalidade === 'number'
         ? curr.valor_mensalidade
         : (configSaaS.ciclos[curr.ciclo_cobranca as IdCicloCobranca]?.valorMensalEquivalente ?? configSaaS.ciclos.mensal.valorMensalEquivalente);
-      return acc + Number(valor || 0);
+      const valorModulos = Number(curr.valor_modulos_mensal ?? 0);
+      return acc + Number(valor || 0) + (valorModulos > 0 ? valorModulos : 0);
     }, 0);
 
   const empresasEmRisco = empresas.filter(
@@ -3153,7 +3157,13 @@ export function SuperAdminDashboard() {
                   const qtd = empresas.filter((e) => (e.ciclo_cobranca || 'mensal') === cId).length;
                   const receitaCiclo = empresas
                     .filter((e) => (e.ciclo_cobranca || 'mensal') === cId && e.status_assinatura === 'ativa')
-                    .reduce((acc, curr) => acc + (curr.valor_mensalidade ?? cfgCiclo.valorMensalEquivalente), 0);
+                    .reduce(
+                      (acc, curr) =>
+                        acc +
+                        (curr.valor_mensalidade ?? cfgCiclo.valorMensalEquivalente) +
+                        Math.max(0, Number(curr.valor_modulos_mensal ?? 0)),
+                      0
+                    );
 
                   return (
                     <div
@@ -3230,9 +3240,10 @@ export function SuperAdminDashboard() {
                   empresasFinanceiroFiltradas.map((emp) => {
                     const diasRestantes = emp.data_vencimento ? calcularDiasRestantes(emp.data_vencimento) : null;
                     const cicloId = (emp.ciclo_cobranca as IdCicloCobranca) || 'mensal';
-                    const valorMensal = typeof emp.valor_mensalidade === 'number'
+                    const valorBase = typeof emp.valor_mensalidade === 'number'
                       ? emp.valor_mensalidade
                       : (configSaaS.ciclos[cicloId]?.valorMensalEquivalente ?? configSaaS.ciclos.mensal.valorMensalEquivalente);
+                    const valorMensal = valorBase + Math.max(0, Number(emp.valor_modulos_mensal ?? 0));
 
                     const statusAssinatura = emp.status_assinatura || 'ativa';
                     const isBloqueado = statusAssinatura === 'bloqueada' || statusAssinatura === 'inadimplente';
@@ -3342,8 +3353,8 @@ export function SuperAdminDashboard() {
           MODAL 1: EDITAR CONTA DE USUÁRIO
       ======================================================================= */}
       {usuarioEdicao && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-4xl w-full max-w-md p-6 sm:p-8 relative shadow-2xl animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/35 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[86dvh] overflow-y-auto p-5 sm:p-6 relative shadow-2xl animate-in zoom-in-95 duration-200">
             <div className="flex justify-between items-start mb-5 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-medium text-slate-900 tracking-tight flex items-center gap-2">
@@ -3450,8 +3461,8 @@ export function SuperAdminDashboard() {
           MODAL 2: CRIAR NOVO USUÁRIO PARA O ESTABELECIMENTO
       ======================================================================= */}
       {modalNovoUsuario && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-4xl w-full max-w-md p-6 sm:p-8 relative shadow-2xl animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/35 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[86dvh] overflow-y-auto p-5 sm:p-6 relative shadow-2xl animate-in zoom-in-95 duration-200">
             <div className="flex justify-between items-start mb-5 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-medium text-slate-900 tracking-tight flex items-center gap-2">
@@ -3555,11 +3566,11 @@ export function SuperAdminDashboard() {
       ======================================================================= */}
       {empresaEdicao && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-900/30 backdrop-blur-xs animate-in fade-in duration-200 font-sans"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/35 backdrop-blur-xs animate-in fade-in duration-200 font-sans"
           onClick={() => !loadingEdicao && setEmpresaEdicao(null)}
         >
           <div
-            className="bg-white border border-slate-200/80 rounded-t-3xl sm:rounded-3xl w-full sm:max-w-2xl shadow-2xl animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-300 max-h-screen overflow-y-auto"
+            className="bg-white border border-slate-200/80 rounded-3xl w-full max-w-[92vw] sm:max-w-xl md:max-w-2xl shadow-2xl animate-in zoom-in-95 duration-200 max-h-[86dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cabeçalho */}
@@ -3587,11 +3598,12 @@ export function SuperAdminDashboard() {
 
             {/* Abas segmentadas */}
             <div className="px-6">
-              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
                 {(
                   [
                     { id: 'dados', label: 'Dados cadastrais', icone: LucideIcons.IdCard },
-                    { id: 'licenca', label: 'Licença', icone: LucideIcons.CalendarClock }
+                    { id: 'licenca', label: 'Licença', icone: LucideIcons.CalendarClock },
+                    { id: 'modulos', label: 'Módulos', icone: LucideIcons.Layers }
                   ] as const
                 ).map((aba) => (
                   <button
@@ -3693,7 +3705,7 @@ export function SuperAdminDashboard() {
                     </p>
                   </div>
                 </div>
-              ) : (
+              ) : abaEdicaoEmpresa === 'licenca' ? (
                 <div className="space-y-4 animate-in fade-in duration-200">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
@@ -4057,6 +4069,36 @@ export function SuperAdminDashboard() {
                     })()}
                   </div>
                 </div>
+              ) : (
+                <PainelModulosEmpresa
+                  empresaId={empresaEdicao.id}
+                  cicloCobranca={editCiclo}
+                  valorPlanoMensal={editStatus === 'degustacao' ? 0 : editMensalidade}
+                  onNotificar={mostrarToast}
+                  onAtualizado={({ modulosAtivos, valorModulosMensal }) => {
+                    setEmpresas((prev) =>
+                      prev.map((emp) =>
+                        emp.id === empresaEdicao.id
+                          ? {
+                              ...emp,
+                              modulos_ativos: modulosAtivos,
+                              valor_modulos_mensal: valorModulosMensal
+                            }
+                          : emp
+                      )
+                    );
+                    setEmpresaEdicao((prev) =>
+                      prev && prev.id === empresaEdicao.id
+                        ? {
+                            ...prev,
+                            modulos_ativos: modulosAtivos,
+                            valor_modulos_mensal: valorModulosMensal
+                          }
+                        : prev
+                    );
+                    void carregarFaturasClienteEdicao(empresaEdicao.id);
+                  }}
+                />
               )}
 
               {erroEdicaoEmpresa && (
@@ -4072,20 +4114,22 @@ export function SuperAdminDashboard() {
                   onClick={() => setEmpresaEdicao(null)}
                   className="h-9 px-4 mt-3 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-all cursor-pointer"
                 >
-                  Cancelar
+                  {abaEdicaoEmpresa === 'modulos' ? 'Fechar' : 'Cancelar'}
                 </button>
-                <button
-                  type="submit"
-                  disabled={loadingEdicao}
-                  className="h-9 px-4 mt-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-sm shadow-slate-900/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
-                >
-                  {loadingEdicao ? (
-                    <LucideIcons.Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <LucideIcons.Check size={14} />
-                  )}
-                  <span>Salvar alterações</span>
-                </button>
+                {abaEdicaoEmpresa !== 'modulos' && (
+                  <button
+                    type="submit"
+                    disabled={loadingEdicao}
+                    className="h-9 px-4 mt-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-sm shadow-slate-900/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {loadingEdicao ? (
+                      <LucideIcons.Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <LucideIcons.Check size={14} />
+                    )}
+                    <span>Salvar alterações</span>
+                  </button>
+                )}
               </div>
             </form>
           </div>
@@ -4096,8 +4140,8 @@ export function SuperAdminDashboard() {
           MODAL 4: CRIAR NOVO ESTABELECIMENTO PELO SUPER ADMIN
       ======================================================================= */}
       {modalNovoCliente && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-4xl w-full max-w-md p-6 sm:p-8 relative shadow-2xl animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/35 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[86dvh] overflow-y-auto p-5 sm:p-6 relative shadow-2xl animate-in zoom-in-95 duration-200">
             <div className="flex justify-between items-start mb-5 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-medium text-slate-900 tracking-tight flex items-center gap-2">
@@ -4219,8 +4263,8 @@ export function SuperAdminDashboard() {
           MODAL: CLONADOR INTELIGENTE DE CARDÁPIO (SAAS MULTI-TENANT)
       ===================================================================== */}
       {modalClonarCardapio && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200 font-sans">
-          <div className="bg-white rounded-4xl p-6 sm:p-7 w-full max-w-xl shadow-2xl border border-slate-100 max-h-screen overflow-y-auto">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in duration-200 font-sans">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 w-full max-w-[92vw] sm:max-w-xl md:max-w-2xl shadow-2xl border border-slate-100 max-h-[86dvh] overflow-y-auto animate-in zoom-in-95 duration-200">
             <div className="flex justify-between items-start gap-3 mb-5">
               <div>
                 <h3 className="text-base font-medium text-slate-900 tracking-tight flex items-center gap-2">

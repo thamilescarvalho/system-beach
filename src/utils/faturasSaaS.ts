@@ -96,6 +96,10 @@ function salvarFaturasCache(empresaId: string, faturas: FaturaAssinatura[]): voi
   }
 }
 
+function somarModulosMensal(empresa: EmpresaSaaS): number {
+  return Math.max(0, Number(empresa.valor_modulos_mensal ?? 0) || 0);
+}
+
 function obterQuantidadeMesesCiclo(cicloNomeOuId?: string, mesesExplicito?: number): number {
   if (typeof mesesExplicito === 'number' && mesesExplicito > 0) return mesesExplicito;
   const norm = (cicloNomeOuId || '').toLowerCase();
@@ -311,6 +315,7 @@ export async function carregarFaturasEmpresa(
       const faturaValida = faturasCache.find((f) => f.valor > 0);
       valorMensalidade = faturaValida?.valor || 149.9;
     }
+    valorMensalidade = Number((valorMensalidade + somarModulosMensal(dadosEmpresa)).toFixed(2));
 
     const planoNome = dadosEmpresa.plano_nome || 'Assinatura Premium';
     const cicloRaw = dadosEmpresa.ciclo_cobranca || 'Mensal';

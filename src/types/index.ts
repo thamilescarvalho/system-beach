@@ -8,12 +8,15 @@ export interface Categoria {
   ordem?: number;
 }
 
+export type SetorProducao = 'bar' | 'cozinha';
+
 export interface Produto {
   id: number;
   nome: string;
   preco: number;
   categoria: string;
   subcategoria?: string;
+  setor?: SetorProducao;
   imagem_url?: string;
   estoque?: number;
   precoCusto?: number;
@@ -75,6 +78,17 @@ export interface VendaFechada {
 export type CargoUsuario = 'garcom' | 'admin' | 'super_admin';
 export type StatusUsuario = 'ativo' | 'bloqueado';
 
+export type ModuloPermissao =
+  | 'mesas'
+  | 'cozinha'
+  | 'caixa'
+  | 'estoque'
+  | 'financeiro'
+  | 'equipe'
+  | 'configuracoes';
+
+export type PermissoesUsuario = Record<ModuloPermissao, boolean>;
+
 export interface Garcom {
   id: string;
   nome: string;
@@ -84,6 +98,7 @@ export interface Garcom {
   cargo?: CargoUsuario;
   empresaId?: string;
   telefone?: string;
+  permissoes?: PermissoesUsuario;
 }
 
 export interface MovimentacaoEstoque {

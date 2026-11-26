@@ -41,6 +41,7 @@ interface AdminAuthPayload {
   newEmail?: string;
   status?: 'ativo' | 'bloqueado';
   password?: string;
+  permissoes?: Record<string, boolean> | null;
 }
 
 serve(async (req: Request) => {
@@ -101,7 +102,7 @@ serve(async (req: Request) => {
     }
 
     const body = (await req.json()) as AdminAuthPayload
-    const { action, userId, empresaId, nome, cargo, avatar, newEmail, status, password } = body
+    const { action, userId, empresaId, nome, cargo, avatar, newEmail, status, password, permissoes } = body
 
     // AÇÃO 1: CRIAR USUÁRIO ATOMICAMENTE (AUTH + PERFIL PUBLIC.USUARIOS COM ROLLBACK)
     if (action === 'createUser') {
@@ -131,6 +132,7 @@ serve(async (req: Request) => {
         user_metadata: {
           empresa_id: targetEmpresaId,
           cargo: targetCargo,
+          ...(permissoes ? { permissoes } : {})
         }
       })
 
@@ -140,17 +142,26 @@ serve(async (req: Request) => {
 
       // Se o nome foi enviado, já cria o registro na tabela public.usuarios atomicamente
       if (nome && targetEmpresaId) {
-        const { error: insertPerfilErr } = await supabaseAdmin
+        const perfilBase = {
+          id: newUser.user.id,
+          nome: nome.trim(),
+          email: emailLimpo,
+          cargo: targetCargo,
+          status: 'ativo',
+          avatar: avatar || (targetCargo === 'admin' ? '👑' : '👤'),
+          empresa_id: targetEmpresaId
+        }
+        let { error: insertPerfilErr } = await supabaseAdmin
           .from('usuarios')
           .upsert([{
-            id: newUser.user.id,
-            nome: nome.trim(),
-            email: emailLimpo,
-            cargo: targetCargo,
-            status: 'ativo',
-            avatar: avatar || (targetCargo === 'admin' ? '👑' : '👤'),
-            empresa_id: targetEmpresaId
+            ...perfilBase,
+            ...(permissoes ? { permissoes } : {})
           }])
+
+        if (insertPerfilErr && permissoes && insertPerfilErr.message?.includes('permissoes')) {
+          const retryPerfil = await supabaseAdmin.from('usuarios').upsert([perfilBase])
+          insertPerfilErr = retryPerfil.error
+        }
 
         if (insertPerfilErr) {
           // Rollback: remove do auth.users para não deixar o e-mail preso/órfão

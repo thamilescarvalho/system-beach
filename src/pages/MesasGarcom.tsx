@@ -1,11 +1,12 @@
 ﻿// src/pages/MesasGarcom.tsx
 import { useContext, useState, useEffect, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Header } from '../components/Header';
 import type { Mesa } from '../types';
 import * as LucideIcons from '../utils/lucideIcons';
 import { ModalConfirmacao } from '../components/ModalConfirmacao';
+import { podeAcessarMesa } from '../utils/permissoes';
 import {
   OFFSET_COMANDA_AVULSA,
   ehComandaAvulsa,
@@ -17,6 +18,7 @@ type FiltroMapaMesas = 'todas' | 'livres' | 'minhas' | 'prontas';
 export function MesasGarcom() {
   const contexto = useContext(AppContext);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const todasMesas = useMemo<Mesa[]>(() => contexto?.mesas || [], [contexto?.mesas]);
   const garcomLogado = contexto?.garcomLogado;
@@ -48,7 +50,7 @@ export function MesasGarcom() {
       if (m.status === 'livre') {
         livres += 1;
       } else {
-        if (isAdmin || m.garcomId === garcomLogado?.id) {
+        if (podeAcessarMesa(garcomLogado, m)) {
           minhas += 1;
         }
         if (m.itens.some((i) => i.statusCozinha === 'pronto')) {
@@ -63,7 +65,7 @@ export function MesasGarcom() {
       minhas,
       prontas
     };
-  }, [mesasGuardaSois, isAdmin, garcomLogado?.id]);
+  }, [mesasGuardaSois, garcomLogado]);
 
   const mesasFiltradas = useMemo(() => {
     if (filtroStatus === 'livres') {
@@ -71,16 +73,18 @@ export function MesasGarcom() {
     }
     if (filtroStatus === 'minhas') {
       return mesasGuardaSois.filter(
-        (m) => m.status === 'ocupada' && (isAdmin || m.garcomId === garcomLogado?.id)
+        (m) => m.status === 'ocupada' && podeAcessarMesa(garcomLogado, m)
       );
     }
     if (filtroStatus === 'prontas') {
       return mesasGuardaSois.filter(
-        (m) => m.status === 'ocupada' && m.itens.some((i) => i.statusCozinha === 'pronto')
+        (m) =>
+          m.status === 'ocupada' &&
+          m.itens.some((i) => i.statusCozinha === 'pronto')
       );
     }
     return mesasGuardaSois;
-  }, [mesasGuardaSois, filtroStatus, isAdmin, garcomLogado?.id]);
+  }, [mesasGuardaSois, filtroStatus, garcomLogado]);
 
   const [modalAdminAberto, setModalAdminAberto] = useState(false);
   const [mesaEditando, setMesaEditando] = useState<Mesa | null>(null);
@@ -116,9 +120,20 @@ export function MesasGarcom() {
     }
   }, [alerta]);
 
+  const alertaRedirect = (location.state as { alertaAcesso?: string } | null)?.alertaAcesso;
+  useEffect(() => {
+    if (!alertaRedirect) return;
+    const timer = setTimeout(() => {
+      if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
+      setAlerta(alertaRedirect);
+      navigate('/mesas', { replace: true, state: null });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [alertaRedirect, navigate]);
+
   const handleMesaClick = (mesa: Mesa) => {
     if (mesa.status === 'ocupada') {
-      if (!mesa.garcomId || isAdmin || garcomLogado?.id === mesa.garcomId) {
+      if (podeAcessarMesa(garcomLogado, mesa)) {
         navigate(`/comanda/${mesa.numero}`);
         return;
       }
@@ -231,9 +246,9 @@ export function MesasGarcom() {
 
       {/* Modal de Alerta / Acesso Negado */}
       {alerta && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200 font-sans">
           <div className="absolute inset-0" onClick={() => setAlerta(null)} />
-          <div className="bg-white p-6 rounded-3xl shadow-2xl border border-slate-100 w-full max-w-80 relative z-10 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-2xl border border-slate-100 w-full max-w-[90vw] sm:max-w-sm max-h-[85dvh] overflow-y-auto relative z-10 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
             <div className="w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center mb-4 text-rose-500 shadow-inner">
               <LucideIcons.Lock size={24} strokeWidth={2.5} />
             </div>
@@ -254,12 +269,12 @@ export function MesasGarcom() {
 
       {/* Modal: Abrir Mesa / Guarda-Sol Livre (apenas Nome do Cliente) */}
       {modalAberturaMesa.aberto && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
           <div
             className="absolute inset-0"
             onClick={() => !abrindoMesa && setModalAberturaMesa({ aberto: false })}
           />
-          <div className="relative z-10 w-full max-w-sm rounded-3xl bg-white/95 backdrop-blur-md border border-slate-200/90 ring-1 ring-white/80 shadow-2xl p-5 sm:p-6 space-y-4 overflow-hidden animate-in zoom-in-95 duration-200">
+          <div className="relative z-10 w-full max-w-[92vw] sm:max-w-md max-h-[85dvh] overflow-y-auto rounded-3xl bg-white/95 backdrop-blur-md border border-slate-200/90 ring-1 ring-white/80 shadow-2xl p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-200">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-6 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent"
@@ -356,9 +371,9 @@ export function MesasGarcom() {
 
       {/* Modal Admin */}
       {modalAdminAberto && isAdmin && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200 font-sans">
           <div className="absolute inset-0" onClick={() => setModalAdminAberto(false)} />
-          <div className="bg-white p-6 rounded-4xl shadow-2xl border border-slate-200 w-full max-w-72 relative z-10 flex flex-col animate-in zoom-in-95 duration-200">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-2xl border border-slate-200 w-full max-w-[90vw] sm:max-w-sm max-h-[85dvh] overflow-y-auto relative z-10 flex flex-col animate-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-2">
               <h4 className="text-xs font-bold uppercase text-slate-900 tracking-wider">
                 {mesaEditando ? 'Editar Guarda-Sol' : 'Novo Guarda-Sol'}
@@ -466,8 +481,9 @@ export function MesasGarcom() {
                 <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2 sm:gap-3 md:gap-3.5 w-full">
                   {mesasFiltradas.map((mesa) => {
                     const isOcupada = mesa.status === 'ocupada';
-                    const isBloqueada = isOcupada && mesa.garcomId !== garcomLogado?.id && !isAdmin;
-                    const temAlerta = mesa.itens.some((item) => item.statusCozinha === 'pronto');
+                    const isBloqueada = isOcupada && !podeAcessarMesa(garcomLogado, mesa);
+                    const temAlerta =
+                      !isBloqueada && mesa.itens.some((item) => item.statusCozinha === 'pronto');
                     const qtdComandas = isOcupada ? extrairSubcomandasDaMesa(mesa).length : 0;
 
                     const baseBtnClass =

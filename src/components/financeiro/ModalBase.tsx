@@ -29,9 +29,9 @@ const CLASSES_TOM_ICONE: Record<TomIconeModal, string> = {
 };
 
 const CLASSES_TAMANHO: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'sm:max-w-sm',
-  md: 'sm:max-w-md',
-  lg: 'sm:max-w-lg'
+  sm: 'max-w-[92vw] sm:max-w-md md:max-w-lg',
+  md: 'max-w-[92vw] sm:max-w-lg md:max-w-xl',
+  lg: 'max-w-[92vw] sm:max-w-xl md:max-w-2xl lg:max-w-3xl'
 };
 
 export function ModalBase({
@@ -104,7 +104,7 @@ export function ModalBase({
 
   return (
     <div
-      className={`fixed inset-0 ${zIndexClass} bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150 font-sans print:hidden`}
+      className={`fixed inset-0 ${zIndexClass} bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150 font-sans print:hidden`}
       role="presentation"
       onClick={() => {
         if (!bloqueado) onFechar();
@@ -117,10 +117,10 @@ export function ModalBase({
         aria-labelledby={titleId}
         aria-describedby={subtitulo ? descriptionId : undefined}
         tabIndex={-1}
-        className={`w-full ${CLASSES_TAMANHO[tamanho]} bg-white rounded-3xl shadow-2xl border border-slate-200 max-h-full flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 focus:outline-none`}
+        className={`w-full ${CLASSES_TAMANHO[tamanho]} bg-white rounded-3xl shadow-2xl border border-slate-200 max-h-[86dvh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 focus:outline-none`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-slate-100 bg-white shrink-0 space-y-3">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 bg-white shrink-0 space-y-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {icone && (
@@ -131,7 +131,7 @@ export function ModalBase({
                 </div>
               )}
               <div className="min-w-0">
-                <h2 id={titleId} className="text-base font-bold text-slate-900 leading-tight truncate">
+                <h2 id={titleId} className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
                   {titulo}
                 </h2>
                 {subtitulo && (
@@ -154,10 +154,10 @@ export function ModalBase({
           {headerExtra}
         </div>
 
-        <div className={`p-5 overflow-y-auto flex-1 min-h-0 ${bodyClassName}`}>{children}</div>
+        <div className={`p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 ${bodyClassName}`}>{children}</div>
 
         {footer && (
-          <div className="px-5 py-3.5 border-t border-slate-100 bg-white shrink-0">{footer}</div>
+          <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-t border-slate-100 bg-white shrink-0">{footer}</div>
         )}
       </div>
     </div>

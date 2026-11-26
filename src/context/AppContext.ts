@@ -5,7 +5,7 @@ import type {
   MovimentacaoEstoque, Pagamento, Categoria, PagamentoGarcom,
   NovoPagamentoGarcom, StatusPagamentoGarcom,
   ContaFinanceira, NovaContaFinanceira, MovimentacaoCaixa, NovaMovimentacaoCaixa,
-  NotaCompraEstoque, NovaNotaCompraInput
+  NotaCompraEstoque, NovaNotaCompraInput, ModuloPermissao
 } from '../types';
 
 export interface EmpresaSaaS {
@@ -20,6 +20,10 @@ export interface EmpresaSaaS {
   telefone?: string;
   nome_exibicao?: string;
   email_contato?: string;
+  /** Módulos adicionais ativos (cache sincronizado por trigger a partir de `empresa_modulos`). */
+  modulos_ativos?: string[];
+  /** Soma mensal dos módulos adicionais ativos (somada ao plano base nas cobranças). */
+  valor_modulos_mensal?: number;
 }
 
 /** Nome padrão da plataforma, exibido quando o estabelecimento não personalizou sua identidade. */
@@ -29,6 +33,8 @@ export interface AppContextType {
   dadosEmpresa: EmpresaSaaS | null | undefined;
   carregandoContexto: boolean;
   verificarAcessoLiberado: () => boolean;
+  /** true se o módulo faz parte do plano do estabelecimento (módulos base ou adicionais contratados). */
+  moduloContratado: (modulo: ModuloPermissao) => boolean;
   carregarDados: (silencioso?: boolean) => Promise<void>;
   atualizarIdentidadeEmpresa: (nomeExibicao: string) => Promise<void>;
   atualizarDadosMinhaEmpresa: (dados: {

@@ -154,7 +154,7 @@ serve(async (req: Request) => {
             status_assinatura: 'ativa',
             plano_nome: 'Assinatura Premium',
             ciclo_cobranca: cicloInfo.id,
-            valor_mensalidade: valorPagoReal,
+            // valor_mensalidade (plano base) não é sobrescrito: o valor pago inclui ciclo e módulos adicionais
             data_vencimento: novoVencimentoIso,
             mp_ultimo_pagamento_id: String(payment.id)
           })

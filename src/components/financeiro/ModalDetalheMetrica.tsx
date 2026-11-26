@@ -207,7 +207,7 @@ function ModalDetalheConteudo({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="relative w-full max-w-xs sm:max-w-md bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl shadow-slate-900/15 max-h-[80dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150 font-sans"
+      className="relative w-full max-w-[92vw] sm:max-w-lg md:max-w-xl bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl shadow-slate-900/15 max-h-[84dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150 font-sans"
     >
       {/* Brilho especular 5D superior */}
       <div
@@ -675,7 +675,7 @@ export function ModalDetalheMetrica(props: ModalDetalheMetricaProps) {
       aria-modal="true"
       aria-label="Detalhamento da métrica"
       onClick={onClose}
-      className="fixed inset-0 z-70 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-70 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
     >
       <ModalDetalheConteudo key={tipo} {...props} tipo={tipo} />
     </div>

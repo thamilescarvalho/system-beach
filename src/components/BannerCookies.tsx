@@ -185,13 +185,13 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
           aria-modal="true"
           aria-labelledby="titulo-preferencias-cookies"
           onClick={() => setModalAberto(false)}
-          className="fixed inset-0 z-60 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-6 font-sans animate-in fade-in duration-200"
+          className="fixed inset-0 z-60 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 font-sans animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-full flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-200"
+            className="w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[84dvh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
           >
-            <div className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-slate-100">
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 pb-3 border-b border-slate-100 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
                   <LucideIcons.ShieldCheck size={18} strokeWidth={2} />
@@ -219,7 +219,7 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-4 space-y-3 text-xs text-slate-600 font-sans">
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-3 text-xs text-slate-600 font-sans">
               <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 flex items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <strong className="block text-emerald-950 font-semibold">
@@ -235,47 +235,47 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
                 </span>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-3">
-                <label htmlFor="toggle-cookies-analiticos" className="space-y-1 min-w-0 cursor-pointer">
-                  <strong className="block text-slate-900 font-semibold">
-                    Desempenho e métricas
-                  </strong>
-                  <p className="leading-relaxed">
-                    Medem tempo de carregamento e estabilidade do aplicativo de forma agregada e
-                    anônima para aprimorar a experiência em rede móvel e desktop.
-                  </p>
-                </label>
-                <SwitchToggle
-                  id="toggle-cookies-analiticos"
-                  label="Cookies de desempenho e métricas"
-                  checked={analiticosAtivos}
-                  onChange={setAnaliticosAtivos}
-                />
-              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-3">
+                  <label htmlFor="toggle-cookies-analiticos" className="space-y-1 min-w-0 cursor-pointer">
+                    <strong className="block text-slate-900 font-semibold">
+                      Desempenho e métricas
+                    </strong>
+                    <p className="leading-relaxed">
+                      Medem tempo de carregamento e estabilidade de forma agregada e anônima.
+                    </p>
+                  </label>
+                  <SwitchToggle
+                    id="toggle-cookies-analiticos"
+                    label="Cookies de desempenho e métricas"
+                    checked={analiticosAtivos}
+                    onChange={setAnaliticosAtivos}
+                  />
+                </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-3">
-                <label
-                  htmlFor="toggle-cookies-preferencias"
-                  className="space-y-1 min-w-0 cursor-pointer"
-                >
-                  <strong className="block text-slate-900 font-semibold">
-                    Preferências de uso
-                  </strong>
-                  <p className="leading-relaxed">
-                    Memorizam escolhas de visualização, filtros operacionais e interface para
-                    facilitar seus próximos acessos.
-                  </p>
-                </label>
-                <SwitchToggle
-                  id="toggle-cookies-preferencias"
-                  label="Cookies de preferências de uso"
-                  checked={preferenciasAtivas}
-                  onChange={setPreferenciasAtivas}
-                />
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-3">
+                  <label
+                    htmlFor="toggle-cookies-preferencias"
+                    className="space-y-1 min-w-0 cursor-pointer"
+                  >
+                    <strong className="block text-slate-900 font-semibold">
+                      Preferências de uso
+                    </strong>
+                    <p className="leading-relaxed">
+                      Memorizam escolhas de visualização, filtros operacionais e interface.
+                    </p>
+                  </label>
+                  <SwitchToggle
+                    id="toggle-cookies-preferencias"
+                    label="Cookies de preferências de uso"
+                    checked={preferenciasAtivas}
+                    onChange={setPreferenciasAtivas}
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="px-5 sm:px-6 py-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 font-sans">
+            <div className="px-4 sm:px-6 py-3.5 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 font-sans shrink-0">
               <button
                 type="button"
                 onClick={() => registrarEscolha(false, false)}

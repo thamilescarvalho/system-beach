@@ -8,6 +8,7 @@ import { AvatarUsuario } from '../components/AvatarUsuario';
 import { ModalConfirmacao } from '../components/ModalConfirmacao';
 import { useAppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
+import { temPermissaoModulo } from '../utils/permissoes';
 import {
   carregarConfiguracaoGlobalSaaS,
   obterConfiguracaoGlobalLocal
@@ -26,10 +27,14 @@ const LIMITE_NOME_EXIBICAO = 40;
 
 export function Admin() {
   const navigate = useNavigate();
-  const { dadosEmpresa, atualizarDadosMinhaEmpresa, garcomLogado, setGarcomLogado } = useAppContext();
+  const { dadosEmpresa, atualizarDadosMinhaEmpresa, garcomLogado, setGarcomLogado, moduloContratado } = useAppContext();
 
-  // Controle de permissão de acesso: somente Admin do estabelecimento ou Super Admin
+  // Controle de permissão de acesso granular por módulo
   const isAdmin = garcomLogado?.cargo === 'admin' || garcomLogado?.cargo === 'super_admin';
+  const podeFinanceiro = temPermissaoModulo(garcomLogado, 'financeiro');
+  const podeEstoque = temPermissaoModulo(garcomLogado, 'estoque');
+  const podeEquipe = temPermissaoModulo(garcomLogado, 'equipe');
+  const podeConfiguracoes = temPermissaoModulo(garcomLogado, 'configuracoes');
 
   // Configuração global SaaS (WhatsApp de Suporte definido pelo Super Admin)
   const [whatsappSuporte, setWhatsappSuporte] = useState<string>(
@@ -356,108 +361,125 @@ export function Admin() {
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => navigate('/admin/financeiro')}
-                className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <LucideIcons.Wallet size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
-                  <span className="text-sm font-normal text-slate-800 truncate">Financeiro</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-slate-400 hidden sm:inline">Caixa, métricas e relatórios</span>
-                  <LucideIcons.ChevronRight
-                    size={15}
-                    strokeWidth={1.8}
-                    className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
-                  />
-                </div>
-              </button>
+              {podeFinanceiro && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/financeiro')}
+                  className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LucideIcons.Wallet size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
+                    <span className="text-sm font-normal text-slate-800 truncate">Financeiro</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {moduloContratado('financeiro') ? (
+                      <span className="text-xs text-slate-400 hidden sm:inline">Caixa, métricas e relatórios</span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
+                        <LucideIcons.Lock size={11} strokeWidth={2} />
+                        Adicional
+                      </span>
+                    )}
+                    <LucideIcons.ChevronRight
+                      size={15}
+                      strokeWidth={1.8}
+                      className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
+                    />
+                  </div>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => navigate('/admin/estoque')}
-                className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <LucideIcons.Package size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
-                  <span className="text-sm font-normal text-slate-800 truncate">Estoque</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-slate-400 hidden sm:inline">Produtos e cardápio</span>
-                  <LucideIcons.ChevronRight
-                    size={15}
-                    strokeWidth={1.8}
-                    className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
-                  />
-                </div>
-              </button>
+              {podeEstoque && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/estoque')}
+                  className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LucideIcons.Package size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
+                    <span className="text-sm font-normal text-slate-800 truncate">Estoque</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-slate-400 hidden sm:inline">Produtos e cardápio</span>
+                    <LucideIcons.ChevronRight
+                      size={15}
+                      strokeWidth={1.8}
+                      className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
+                    />
+                  </div>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => navigate('/admin/equipe')}
-                className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <LucideIcons.Users size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
-                  <span className="text-sm font-normal text-slate-800 truncate">Usuários</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-slate-400 hidden sm:inline">Garçons e acessos</span>
-                  <LucideIcons.ChevronRight
-                    size={15}
-                    strokeWidth={1.8}
-                    className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
-                  />
-                </div>
-              </button>
+              {podeEquipe && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/equipe')}
+                  className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LucideIcons.Users size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
+                    <span className="text-sm font-normal text-slate-800 truncate">Usuários</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-slate-400 hidden sm:inline">Garçons e acessos</span>
+                    <LucideIcons.ChevronRight
+                      size={15}
+                      strokeWidth={1.8}
+                      className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
+                    />
+                  </div>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={abrirModalEmpresa}
-                className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <LucideIcons.Store size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
-                  <span className="text-sm font-normal text-slate-800 truncate">Minha Empresa</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-slate-400 truncate max-w-36 sm:max-w-48">
-                    {dadosEmpresa?.nome_exibicao || dadosEmpresa?.nome_fantasia || 'Editar dados'}
-                  </span>
-                  <LucideIcons.ChevronRight
-                    size={15}
-                    strokeWidth={1.8}
-                    className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
-                  />
-                </div>
-              </button>
+              {podeConfiguracoes && (
+                <>
+                  <button
+                    type="button"
+                    onClick={abrirModalEmpresa}
+                    className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <LucideIcons.Store size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
+                      <span className="text-sm font-normal text-slate-800 truncate">Minha Empresa</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-slate-400 truncate max-w-36 sm:max-w-48">
+                        {dadosEmpresa?.nome_exibicao || dadosEmpresa?.nome_fantasia || 'Editar dados'}
+                      </span>
+                      <LucideIcons.ChevronRight
+                        size={15}
+                        strokeWidth={1.8}
+                        className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
+                      />
+                    </div>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => navigate('/admin/assinatura')}
-                className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <LucideIcons.CreditCard size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
-                  <span className="text-sm font-normal text-slate-800 truncate">Assinatura</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-slate-400">
-                    {dadosEmpresa?.status_assinatura === 'ativa'
-                      ? 'Plano ativo'
-                      : dadosEmpresa?.status_assinatura === 'degustacao'
-                        ? 'Período de teste'
-                        : 'Ver fatura e plano'}
-                  </span>
-                  <LucideIcons.ChevronRight
-                    size={15}
-                    strokeWidth={1.8}
-                    className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
-                  />
-                </div>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/admin/assinatura')}
+                    className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <LucideIcons.CreditCard size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
+                      <span className="text-sm font-normal text-slate-800 truncate">Assinatura</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-slate-400">
+                        {dadosEmpresa?.status_assinatura === 'ativa'
+                          ? 'Plano ativo'
+                          : dadosEmpresa?.status_assinatura === 'degustacao'
+                            ? 'Período de teste'
+                            : 'Ver fatura e plano'}
+                      </span>
+                      <LucideIcons.ChevronRight
+                        size={15}
+                        strokeWidth={1.8}
+                        className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
+                      />
+                    </div>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -516,26 +538,28 @@ export function Admin() {
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => navigate('/admin/impressora')}
-                className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <LucideIcons.Printer size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
-                  <span className="text-sm font-normal text-slate-800 truncate">Impressora</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-slate-400">
-                    {configImpressora.dispositivoPareadoNome || `Bobina ${configImpressora.larguraPapel}`}
-                  </span>
-                  <LucideIcons.ChevronRight
-                    size={15}
-                    strokeWidth={1.8}
-                    className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
-                  />
-                </div>
-              </button>
+              {podeConfiguracoes && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/impressora')}
+                  className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LucideIcons.Printer size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
+                    <span className="text-sm font-normal text-slate-800 truncate">Impressora</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-slate-400">
+                      {configImpressora.dispositivoPareadoNome || `Bobina ${configImpressora.larguraPapel}`}
+                    </span>
+                    <LucideIcons.ChevronRight
+                      size={15}
+                      strokeWidth={1.8}
+                      className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
+                    />
+                  </div>
+                </button>
+              )}
             </div>
 
             {/* GRUPO 3: SUPORTE */}
@@ -573,22 +597,24 @@ export function Admin() {
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setModalExcluirConta(true)}
-                className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-rose-50/70 transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <LucideIcons.Trash2
-                    size={18}
-                    strokeWidth={1.8}
-                    className="text-slate-700 group-hover:text-rose-600 transition-colors shrink-0"
-                  />
-                  <span className="text-sm font-normal text-slate-800 group-hover:text-rose-600 transition-colors truncate">
-                    Excluir conta
-                  </span>
-                </div>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setModalExcluirConta(true)}
+                  className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-rose-50/70 transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LucideIcons.Trash2
+                      size={18}
+                      strokeWidth={1.8}
+                      className="text-slate-700 group-hover:text-rose-600 transition-colors shrink-0"
+                    />
+                    <span className="text-sm font-normal text-slate-800 group-hover:text-rose-600 transition-colors truncate">
+                      Excluir conta
+                    </span>
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -597,11 +623,11 @@ export function Admin() {
       {/* MODAL: PREFERÊNCIAS DE NOTIFICAÇÕES */}
       {modalNotificacoes && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
           onClick={() => setModalNotificacoes(false)}
         >
           <div
-            className="relative w-full max-w-xs sm:max-w-md bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl shadow-slate-900/15 max-h-[82dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150 font-sans"
+            className="relative w-full max-w-[92vw] sm:max-w-md md:max-w-lg bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl shadow-slate-900/15 max-h-[84dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150 font-sans"
             onClick={(e) => e.stopPropagation()}
           >
             <div
@@ -725,13 +751,13 @@ export function Admin() {
       )}
 
       {/* MODAL: GESTÃO DA MINHA EMPRESA (DADOS CADASTRAIS + IDENTIDADE) */}
-      {modalEmpresa && isAdmin && (
+      {modalEmpresa && podeConfiguracoes && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
           onClick={() => !salvando && setModalEmpresa(false)}
         >
           <div
-            className="relative w-full max-w-xs sm:max-w-md bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl shadow-slate-900/15 max-h-[85dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150 font-sans"
+            className="relative w-full max-w-[92vw] sm:max-w-lg md:max-w-xl bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl shadow-slate-900/15 max-h-[85dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150 font-sans"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Brilho especular 5D superior */}
@@ -791,7 +817,7 @@ export function Admin() {
               </div>
 
               {/* Nome Oficial e Nome de Exibição */}
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="space-y-1">
                   <label htmlFor="nome-fantasia" className="text-[11px] font-medium text-slate-600 pl-0.5 block">
                     Nome do Estabelecimento *

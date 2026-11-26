@@ -111,6 +111,7 @@ interface EmpresaRow {
   status_assinatura: string | null;
   data_vencimento: string | null;
   valor_mensalidade: number | null;
+  valor_modulos_mensal: number | null;
   ciclo_cobranca: string | null;
   documento: string | null;
   email_contato: string | null;
@@ -224,7 +225,13 @@ function calcularValoresCiclo(
     }
   }
 
-  const valorMensalEquivalente = Number((valorTotalFinal / cicloPadrao.meses).toFixed(2))
+  // Plano base (sem módulos): é o que permanece em `empresas.valor_mensalidade`
+  const valorPlanoMensal = Number((valorTotalFinal / cicloPadrao.meses).toFixed(2))
+
+  // Módulos adicionais contratados: cobrados integralmente em cada mês do ciclo (sem desconto)
+  const valorModulosMensal = Math.max(0, Number(empresa.valor_modulos_mensal ?? 0) || 0)
+  valorTotalFinal += valorModulosMensal * cicloPadrao.meses
+
   const planoNome =
     typeof configDados.planoNome === 'string' && configDados.planoNome.trim()
       ? configDados.planoNome.trim()
@@ -234,7 +241,7 @@ function calcularValoresCiclo(
     cicloPadrao,
     planoNome,
     valorTotalFinal: Number(valorTotalFinal.toFixed(2)),
-    valorMensalEquivalente
+    valorPlanoMensal
   }
 }
 
@@ -252,11 +259,11 @@ async function ativarEmpresaEFaturas(params: {
   empresa: EmpresaRow;
   ciclo: CicloConfig;
   planoNome: string;
-  valorMensalEquivalente: number;
+  valorPlanoMensal: number;
   valorPagoTotal: number;
   paymentId: string;
 }) {
-  const { supabaseAdmin, empresa, ciclo, planoNome, valorMensalEquivalente, valorPagoTotal, paymentId } = params
+  const { supabaseAdmin, empresa, ciclo, planoNome, valorPlanoMensal, valorPagoTotal, paymentId } = params
 
   const agora = new Date()
   let baseCalculo = new Date(agora.getTime())
@@ -276,7 +283,7 @@ async function ativarEmpresaEFaturas(params: {
         status_assinatura: 'ativa',
         plano_nome: planoNome,
         ciclo_cobranca: ciclo.id,
-        valor_mensalidade: valorMensalEquivalente,
+        valor_mensalidade: valorPlanoMensal,
         data_vencimento: novoVencimentoIso,
         mp_ultimo_pagamento_id: paymentId
       })
@@ -529,7 +536,7 @@ serve(async (req: Request) => {
 
     const { data: empresa } = await supabaseAdmin
       .from('empresas')
-      .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, ciclo_cobranca, documento, email_contato, mp_ultimo_pagamento_id')
+      .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, valor_modulos_mensal, ciclo_cobranca, documento, email_contato, mp_ultimo_pagamento_id')
       .eq('id', perfil.empresa_id)
       .single()
 
@@ -564,7 +571,7 @@ serve(async (req: Request) => {
       const refParts = (payment.external_reference || '').split(/[|_]/)
       const refEmpresaId = refParts[0]
       const refCicloId = refParts[1] || 'mensal'
-      const { cicloPadrao, planoNome, valorTotalFinal, valorMensalEquivalente } = calcularValoresCiclo(
+      const { cicloPadrao, planoNome, valorTotalFinal, valorPlanoMensal } = calcularValoresCiclo(
         refCicloId,
         empresaTyped,
         configDados
@@ -577,7 +584,7 @@ serve(async (req: Request) => {
           empresa: empresaTyped,
           ciclo: cicloPadrao,
           planoNome,
-          valorMensalEquivalente,
+          valorPlanoMensal,
           valorPagoTotal: valorPagoReal,
           paymentId: String(payment.id)
         })

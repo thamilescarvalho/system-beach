@@ -58,6 +58,7 @@ export interface EmpresaPrecificacaoInput {
   status_assinatura?: string | null;
   data_vencimento?: string | null;
   valor_mensalidade?: number | null;
+  valor_modulos_mensal?: number | null;
   ciclo_cobranca?: string | null;
 }
 
@@ -270,7 +271,7 @@ function mesclarConfiguracao(
  *   exibe SEMPRE os valores globais atualizados salvos pelo Super Admin em
  *   "Preços, Ciclos & Promoções da Assinatura" (possuiValorPersonalizado = false).
  */
-export function calcularCiclosAssinaturaParaEmpresa(
+function calcularCiclosPlanoBase(
   configSaaS: ConfiguracaoGlobalSaaS,
   empresa?: EmpresaPrecificacaoInput | null
 ): {
@@ -341,6 +342,29 @@ export function calcularCiclosAssinaturaParaEmpresa(
     listaCiclos: listaPersonalizada,
     possuiValorPersonalizadoCliente: true,
     valorMensalReferencia: valorMensalBanco
+  };
+}
+
+/**
+ * Preço final exibido ao cliente: plano base + módulos adicionais contratados.
+ * Módulos são cobrados integralmente em cada mês do ciclo (sem desconto de ciclo),
+ * espelhando exatamente o cálculo da Edge Function `mercadopago-checkout`.
+ */
+export function calcularCiclosAssinaturaParaEmpresa(
+  configSaaS: ConfiguracaoGlobalSaaS,
+  empresa?: EmpresaPrecificacaoInput | null
+): ReturnType<typeof calcularCiclosPlanoBase> {
+  const base = calcularCiclosPlanoBase(configSaaS, empresa);
+  const valorModulos = Math.max(0, Number(empresa?.valor_modulos_mensal ?? 0) || 0);
+  if (valorModulos <= 0) return base;
+
+  return {
+    ...base,
+    listaCiclos: base.listaCiclos.map((ciclo) => ({
+      ...ciclo,
+      valorMensalEquivalente: Number((ciclo.valorMensalEquivalente + valorModulos).toFixed(2)),
+      valorTotalCiclo: Number((ciclo.valorTotalCiclo + valorModulos * ciclo.meses).toFixed(2))
+    }))
   };
 }
 
@@ -998,7 +1022,6 @@ export async function consultarStatusPagamentoMercadoPago(
           await registrarFaturaPaga({
             empresaId: empId,
             valor: Number(payData.transaction_amount || ciclo.valorTotalCiclo),
-            valorMensalEquivalente: ciclo.valorMensalEquivalente,
             mesesCiclo: ciclo.meses,
             planoNome: configAtual.planoNome,
             cicloNome: ciclo.nome,

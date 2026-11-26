@@ -27,6 +27,8 @@ import {
   obterNumeroCartaoAvulsa,
   serializarSubcomandasParaNomeCliente
 } from '../utils/comandasUtils';
+import { resolverSetorProduto } from '../utils/setorProducao';
+import { podeAcessarMesa } from '../utils/permissoes';
 import * as LucideIcons from '../utils/lucideIcons';
 
 function obterNomeIconeLucideCategoria(nomeCategoria?: string, nomeIcone?: string): string {
@@ -214,7 +216,19 @@ export function Comanda() {
   const numeroMesaAtual = Number(idMesa);
   const infoLocal = formatarIdentificacaoLocal(numeroMesaAtual);
   const mesaAtual = contexto.mesas.find((m) => m.numero === numeroMesaAtual);
+  const acessoNegadoMesa = Boolean(
+    mesaAtual && !podeAcessarMesa(contexto.garcomLogado, mesaAtual)
+  );
   const categorias = useMemo(() => contexto.categorias || [], [contexto.categorias]);
+
+  useEffect(() => {
+    if (acessoNegadoMesa) {
+      navigate('/mesas', {
+        replace: true,
+        state: { alertaAcesso: 'Este guarda-sol está sendo atendido por outro garçom.' }
+      });
+    }
+  }, [acessoNegadoMesa, navigate]);
 
   const [itensPedidos, setItensPedidos] = useState<ItemComanda[]>([]);
   const [subcomandas, setSubcomandas] = useState<SubComandaMesa[]>([]);
@@ -237,7 +251,7 @@ export function Comanda() {
   const [salvandoSubcomanda, setSalvandoSubcomanda] = useState(false);
 
   useEffect(() => {
-    if (mesaAtual && mesaAtual.numero !== mesaIdCarregada) {
+    if (mesaAtual && mesaAtual.numero !== mesaIdCarregada && !acessoNegadoMesa) {
       const id = setTimeout(() => {
         const subsExtraidas = extrairSubcomandasDaMesa(mesaAtual);
         const listaInicial: SubComandaMesa[] =
@@ -284,7 +298,7 @@ export function Comanda() {
       }, 0);
       return () => clearTimeout(id);
     }
-  }, [mesaAtual, mesaIdCarregada, comandaQueryParam]);
+  }, [mesaAtual, mesaIdCarregada, comandaQueryParam, acessoNegadoMesa]);
 
   useEffect(() => {
     if (
@@ -1091,8 +1105,10 @@ export function Comanda() {
     );
   };
 
+  if (acessoNegadoMesa) return null;
+
   return (
-    <div className="min-h-dvh bg-slate-50 font-sans pt-22 sm:pt-24 md:pt-24 md:pl-18 pb-32 lg:pb-28 relative overflow-hidden select-none">
+    <div className="min-h-dvh bg-slate-50 font-sans pt-22 sm:pt-24 md:pt-24 md:pl-18 pb-32 lg:pb-28 relative overflow-x-clip select-none">
       
       {/* TOAST DE NOTIFICAÇÃO */}
       {mensagemToast && (
@@ -1122,7 +1138,7 @@ export function Comanda() {
 
       <Header />
 
-      <main className="max-w-6xl mx-auto px-4 md:px-8 relative z-10 flex flex-col lg:grid lg:grid-cols-[1fr_420px] gap-6 lg:gap-8 items-start">
+      <main className="w-full max-w-6xl mx-auto px-4 sm:px-6 md:px-8 relative z-10 flex flex-col lg:grid lg:grid-cols-[1fr_420px] gap-6 lg:gap-8 items-start">
         
         {/* LADO ESQUERDO: MENU / CARDÁPIO */}
         <div className="w-full space-y-5 order-2 lg:order-1">
@@ -1640,10 +1656,16 @@ export function Comanda() {
 
       {/* MODAL: OBSERVAÇÃO */}
       {itemEditandoObs && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
           <div className="absolute inset-0" onClick={() => setItemEditandoObs(null)}></div>
-          <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl border border-slate-100 flex flex-col relative z-50 animate-in zoom-in-95 duration-200 font-sans">
-            <h3 className="text-[15px] font-semibold text-slate-800 mb-1 tracking-tight">Nota para a Cozinha</h3>
+          <div className="bg-white rounded-3xl p-4 sm:p-6 w-full max-w-[92vw] sm:max-w-md md:max-w-lg max-h-[84dvh] overflow-y-auto shadow-2xl border border-slate-100 flex flex-col relative z-50 animate-in zoom-in-95 duration-200 font-sans">
+            <h3 className="text-[15px] font-semibold text-slate-800 mb-1 tracking-tight">
+              {(() => {
+                const prodCatalogo = cardapioAtivo.find((p) => p.id === itemEditandoObs.produto.id);
+                const setor = resolverSetorProduto(prodCatalogo || itemEditandoObs.produto, categorias);
+                return setor === 'bar' ? 'Nota para o Bar' : 'Nota para a Cozinha';
+              })()}
+            </h3>
             <p className="text-[10px] font-semibold text-blue-600 uppercase tracking-widest mb-4 bg-blue-50 border border-blue-100 inline-block px-3 py-1 rounded-full truncate max-w-full">
               {itemEditandoObs.produto.nome}
             </p>
@@ -1676,9 +1698,9 @@ export function Comanda() {
 
       {/* MODAL DE FECHAMENTO DE CONTA & PAGAMENTO (ESTILO FINTECH / IFOOD 5D) */}
       {etapaModal > 0 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
           <div className="absolute inset-0" onClick={() => setEtapaModal(0)} />
-          <div className="relative z-50 w-full max-w-md max-h-[90dvh] rounded-3xl bg-slate-50 border border-slate-200/90 ring-1 ring-white/80 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200 font-sans">
+          <div className="relative z-50 w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[86dvh] rounded-3xl bg-slate-50 border border-slate-200/90 ring-1 ring-white/80 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200 font-sans">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent"
@@ -1849,88 +1871,91 @@ export function Comanda() {
                     </div>
                   </div>
 
-                  {/* VALOR GUARDA-SOL */}
-                  <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-sky-50 border border-sky-200/80 flex items-center justify-center text-sky-600 shrink-0">
-                        <LucideIcons.Umbrella size={15} strokeWidth={1.9} />
-                      </div>
-                      <span className="text-xs font-semibold text-slate-700 truncate">
-                        Valor Guarda-Sol
-                      </span>
-                    </div>
-
-                    <div className="relative flex items-center w-28 shrink-0">
-                      <span className="absolute left-2.5 text-[11px] font-semibold text-slate-400 pointer-events-none select-none">
-                        R$
-                      </span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={inputTaxa}
-                        onChange={(e) => setInputTaxa(e.target.value.replace(/[^0-9.,]/g, ''))}
-                        placeholder="0,00"
-                        className="w-full bg-slate-50 focus:bg-white pl-7 pr-2.5 h-9 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-xs font-semibold text-slate-800 text-right transition-all tabular-nums outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* DESCONTO */}
-                  <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-emerald-600 shrink-0">
-                        <LucideIcons.Tag size={15} strokeWidth={1.9} />
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-xs font-semibold text-slate-700 block leading-tight">
-                          Desconto
+                  {/* VALOR GUARDA-SOL E DESCONTO LADO A LADO NO DESKTOP */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {/* VALOR GUARDA-SOL */}
+                    <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-xl bg-sky-50 border border-sky-200/80 flex items-center justify-center text-sky-600 shrink-0">
+                          <LucideIcons.Umbrella size={15} strokeWidth={1.9} />
+                        </div>
+                        <span className="text-xs font-semibold text-slate-700 truncate">
+                          Guarda-Sol
                         </span>
-                        {descontoCalculado > 0 && (
-                          <span className="text-[10px] font-semibold text-emerald-600 tabular-nums">
-                            -{formatarMoeda(descontoCalculado)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <div className="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200/70">
-                        <button
-                          type="button"
-                          onClick={() => setTipoDesconto('fixo')}
-                          className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-all cursor-pointer ${
-                            tipoDesconto === 'fixo'
-                              ? 'bg-white text-slate-900 shadow-2xs'
-                              : 'text-slate-500 hover:text-slate-700'
-                          }`}
-                        >
-                          R$
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTipoDesconto('porcentagem')}
-                          className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-all cursor-pointer ${
-                            tipoDesconto === 'porcentagem'
-                              ? 'bg-white text-slate-900 shadow-2xs'
-                              : 'text-slate-500 hover:text-slate-700'
-                          }`}
-                        >
-                          %
-                        </button>
                       </div>
 
-                      <div className="relative flex items-center w-24">
+                      <div className="relative flex items-center w-24 shrink-0">
                         <span className="absolute left-2.5 text-[11px] font-semibold text-slate-400 pointer-events-none select-none">
-                          {tipoDesconto === 'fixo' ? 'R$' : '%'}
+                          R$
                         </span>
                         <input
                           type="text"
                           inputMode="decimal"
-                          value={inputDesconto}
-                          onChange={(e) => setInputDesconto(e.target.value.replace(/[^0-9.,]/g, ''))}
-                          placeholder={tipoDesconto === 'fixo' ? '0,00' : '0'}
+                          value={inputTaxa}
+                          onChange={(e) => setInputTaxa(e.target.value.replace(/[^0-9.,]/g, ''))}
+                          placeholder="0,00"
                           className="w-full bg-slate-50 focus:bg-white pl-7 pr-2.5 h-9 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-xs font-semibold text-slate-800 text-right transition-all tabular-nums outline-none"
                         />
+                      </div>
+                    </div>
+
+                    {/* DESCONTO */}
+                    <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-2xs flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-emerald-600 shrink-0">
+                          <LucideIcons.Tag size={15} strokeWidth={1.9} />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-slate-700 block leading-tight">
+                            Desconto
+                          </span>
+                          {descontoCalculado > 0 && (
+                            <span className="text-[10px] font-semibold text-emerald-600 tabular-nums">
+                              -{formatarMoeda(descontoCalculado)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <div className="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200/70">
+                          <button
+                            type="button"
+                            onClick={() => setTipoDesconto('fixo')}
+                            className={`px-1.5 py-1 rounded-md text-[10px] font-semibold transition-all cursor-pointer ${
+                              tipoDesconto === 'fixo'
+                                ? 'bg-white text-slate-900 shadow-2xs'
+                                : 'text-slate-500 hover:text-slate-700'
+                            }`}
+                          >
+                            R$
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTipoDesconto('porcentagem')}
+                            className={`px-1.5 py-1 rounded-md text-[10px] font-semibold transition-all cursor-pointer ${
+                              tipoDesconto === 'porcentagem'
+                                ? 'bg-white text-slate-900 shadow-2xs'
+                                : 'text-slate-500 hover:text-slate-700'
+                            }`}
+                          >
+                            %
+                          </button>
+                        </div>
+
+                        <div className="relative flex items-center w-20">
+                          <span className="absolute left-2 text-[11px] font-semibold text-slate-400 pointer-events-none select-none">
+                            {tipoDesconto === 'fixo' ? 'R$' : '%'}
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={inputDesconto}
+                            onChange={(e) => setInputDesconto(e.target.value.replace(/[^0-9.,]/g, ''))}
+                            placeholder={tipoDesconto === 'fixo' ? '0,00' : '0'}
+                            className="w-full bg-slate-50 focus:bg-white pl-6 pr-2 h-9 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-xs font-semibold text-slate-800 text-right transition-all tabular-nums outline-none"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2246,12 +2271,12 @@ export function Comanda() {
 
       {/* MODAL: TROCAR GUARDA-SOL / TRANSFERIR MESA */}
       {modalTransferirAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
           <div
             className="absolute inset-0"
             onClick={() => !transferindoMesa && setModalTransferirAberto(false)}
           />
-          <div className="bg-white rounded-3xl p-5 sm:p-6 w-full max-w-sm shadow-2xl border border-slate-100 relative z-50 flex flex-col max-h-[82vh] animate-in zoom-in-95 duration-200 font-sans">
+          <div className="bg-white rounded-3xl p-4 sm:p-6 w-full max-w-[92vw] sm:max-w-md md:max-w-lg shadow-2xl border border-slate-100 relative z-50 flex flex-col max-h-[82dvh] animate-in zoom-in-95 duration-200 font-sans">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
@@ -2283,7 +2308,7 @@ export function Comanda() {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-4 gap-2 overflow-y-auto py-1 pr-0.5">
+              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 overflow-y-auto py-1 pr-0.5">
                 {mesasLivres.map((m) => (
                   <button
                     key={m.id}
@@ -2317,12 +2342,12 @@ export function Comanda() {
 
       {/* MODAL: LISTA E GERENCIAMENTO DE COMANDAS DA MESA (CENTRALIZADO E RESPONSIVO) */}
       {modalListaComandasAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
           <div
             className="absolute inset-0"
             onClick={() => setModalListaComandasAberto(false)}
           />
-          <div className="relative z-10 w-full max-w-md max-h-[86dvh] rounded-3xl bg-white border border-slate-200/90 ring-1 ring-white/80 shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 font-sans">
+          <div className="relative z-10 w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[85dvh] rounded-3xl bg-white border border-slate-200/90 ring-1 ring-white/80 shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 font-sans">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent"
@@ -2642,12 +2667,12 @@ export function Comanda() {
 
       {/* MODAL: CUPOM NÃO FISCAL INDIVIDUAL DA COMANDA */}
       {cupomVisualSubcomanda && dadosCupomVisual && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans select-none">
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans select-none">
           <div
             className="absolute inset-0"
             onClick={() => setCupomVisualSubcomanda(null)}
           />
-          <div className="bg-white rounded-3xl w-full max-w-sm max-h-[88dvh] shadow-2xl border border-slate-200/80 relative z-10 animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
+          <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-md max-h-[85dvh] shadow-2xl border border-slate-200/80 relative z-10 animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
             <div className="flex justify-between items-center px-5 py-3.5 border-b border-slate-100 shrink-0 bg-white">
               <div className="flex items-center gap-2">
                 <LucideIcons.ReceiptText size={17} className="text-emerald-700" strokeWidth={1.8} />
@@ -2787,12 +2812,12 @@ export function Comanda() {
 
       {/* MODAL: NOVA / EDITAR SUB-COMANDA DENTRO DA MESA */}
       {modalSubcomanda.aberto && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-5 bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-200 select-none">
           <div
             className="absolute inset-0"
             onClick={() => !salvandoSubcomanda && setModalSubcomanda({ aberto: false })}
           />
-          <div className="bg-white rounded-3xl p-5 sm:p-6 w-full max-w-sm shadow-2xl border border-slate-200 relative z-50 space-y-4 animate-in zoom-in-95 duration-200 font-sans">
+          <div className="bg-white rounded-3xl p-4 sm:p-6 w-full max-w-[92vw] sm:max-w-md md:max-w-lg max-h-[85dvh] overflow-y-auto shadow-2xl border border-slate-200 relative z-50 space-y-4 animate-in zoom-in-95 duration-200 font-sans">
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
@@ -2820,7 +2845,7 @@ export function Comanda() {
               </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               {(() => {
                 const subEditando = modalSubcomanda.editandoId
                   ? subcomandas.find((s) => s.id === modalSubcomanda.editandoId)
@@ -2831,7 +2856,7 @@ export function Comanda() {
                     !subEditando?.numeroComanda
                 );
                 return (
-                  <div>
+                  <div className="sm:col-span-5">
                     <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1.5">
                       Nº da Comanda{' '}
                       {numeroOpcional ? (
@@ -2861,7 +2886,7 @@ export function Comanda() {
                 );
               })()}
 
-              <div>
+              <div className="sm:col-span-7">
                 <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1.5">
                   Nome do Cliente <span className="text-rose-500">*</span>
                 </label>
@@ -2884,7 +2909,7 @@ export function Comanda() {
               </div>
 
               {erroSubcomanda && (
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-start gap-2">
+                <div className="sm:col-span-12 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-start gap-2">
                   <LucideIcons.AlertCircle size={14} className="shrink-0 mt-0.5" />
                   <span>{erroSubcomanda}</span>
                 </div>

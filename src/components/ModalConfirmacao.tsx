@@ -53,11 +53,11 @@ export function ModalConfirmacao({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-70 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-4 animate-in fade-in duration-200"
       onClick={() => !carregando && onCancelar()}
     >
       <div
-        className="w-full max-w-sm bg-white border border-slate-100 rounded-3xl shadow-2xl shadow-slate-900/15 p-6 sm:p-7 relative flex flex-col items-center text-center animate-in zoom-in-95 duration-200 font-sans antialiased"
+        className="w-full max-w-[90vw] sm:max-w-md bg-white border border-slate-200 rounded-3xl shadow-2xl shadow-slate-900/15 p-5 sm:p-6 max-h-[85dvh] overflow-y-auto relative flex flex-col items-center text-center animate-in zoom-in-95 duration-200 font-sans antialiased"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Botão de Fechar Rápido */}

@@ -8,6 +8,13 @@ import { AppProvider } from './context/AppProvider';
 import { useAppContext } from './context/AppContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ConexaoStatus } from './components/ConexaoStatus';
+import { ModuloNaoContratado } from './components/ModuloNaoContratado';
+import type { ModuloPermissao } from './types';
+import {
+  obterPrimeiraRotaPermitida,
+  temAlgumaPermissaoGestao,
+  temPermissaoModulo
+} from './utils/permissoes';
 import {
   EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO,
   obterConsentimentoCookies
@@ -42,12 +49,28 @@ function CarregandoTela() {
   );
 }
 
-function AdminRoute({ children }: { children: ReactNode }) {
+function ModuloRoute({ modulo, children }: { modulo: ModuloPermissao; children: ReactNode }) {
+  const contexto = useAppContext();
+  if (!temPermissaoModulo(contexto.garcomLogado, modulo)) {
+    const destino = obterPrimeiraRotaPermitida(contexto.garcomLogado);
+    return <Navigate to={destino} replace />;
+  }
+  if (!contexto.moduloContratado(modulo)) {
+    return <ModuloNaoContratado modulo={modulo} />;
+  }
+  return <>{children}</>;
+}
+
+function GestaoRoute({ children }: { children: ReactNode }) {
   const contexto = useAppContext();
   const cargo = contexto.garcomLogado?.cargo;
+  const podeEntrar =
+    cargo === 'admin' ||
+    cargo === 'super_admin' ||
+    temAlgumaPermissaoGestao(contexto.garcomLogado);
 
-  if (cargo !== 'admin' && cargo !== 'super_admin') {
-    return <Navigate to="/" replace />;
+  if (!podeEntrar) {
+    return <Navigate to={obterPrimeiraRotaPermitida(contexto.garcomLogado)} replace />;
   }
   return <>{children}</>;
 }
@@ -167,12 +190,12 @@ export function App() {
             </AuthRoute>
           } />
 
-          {/* ROTAS DE OPERAÇÃO (Requer login E licença ativa) */}
+          {/* ROTAS DE OPERAÇÃO (Requer login, licença ativa e permissão do módulo) */}
           <Route path="/" element={<RootRoute />} />
-          <Route path="/mesas" element={<ProtectedRoute><MesasGarcom /></ProtectedRoute>} />
-          <Route path="/comanda/:idMesa" element={<ProtectedRoute><Comanda /></ProtectedRoute>} />
-          <Route path="/painel" element={<ProtectedRoute><Painel /></ProtectedRoute>} />
-          <Route path="/cozinha" element={<ProtectedRoute><Cozinha /></ProtectedRoute>} />
+          <Route path="/mesas" element={<ProtectedRoute><ModuloRoute modulo="mesas"><MesasGarcom /></ModuloRoute></ProtectedRoute>} />
+          <Route path="/comanda/:idMesa" element={<ProtectedRoute><ModuloRoute modulo="mesas"><Comanda /></ModuloRoute></ProtectedRoute>} />
+          <Route path="/painel" element={<ProtectedRoute><ModuloRoute modulo="caixa"><Painel /></ModuloRoute></ProtectedRoute>} />
+          <Route path="/cozinha" element={<ProtectedRoute><ModuloRoute modulo="cozinha"><Cozinha /></ModuloRoute></ProtectedRoute>} />
           <Route path="/perfil" element={<ProtectedRoute><MeuPerfil /></ProtectedRoute>} />
           <Route path="/admin/perfil" element={<ProtectedRoute><MeuPerfil /></ProtectedRoute>} />
 
@@ -183,30 +206,30 @@ export function App() {
             </SuperAdminRoute>
           } />
 
-          {/* ROTAS DE ADMINISTRAÇÃO */}
+          {/* ROTAS DE ADMINISTRAÇÃO & GESTÃO GRANULAR */}
           <Route path="/admin" element={
-            <ProtectedRoute><AdminRoute><Admin /></AdminRoute></ProtectedRoute>
+            <ProtectedRoute><GestaoRoute><Admin /></GestaoRoute></ProtectedRoute>
           } />
           <Route path="/admin/financeiro" element={
-            <ProtectedRoute><AdminRoute><AdminFinanceiro /></AdminRoute></ProtectedRoute>
+            <ProtectedRoute><ModuloRoute modulo="financeiro"><AdminFinanceiro /></ModuloRoute></ProtectedRoute>
           } />
           <Route path="/admin/financeiro/metricas" element={
-            <ProtectedRoute><AdminRoute><AdminFinanceiroMetricas /></AdminRoute></ProtectedRoute>
+            <ProtectedRoute><ModuloRoute modulo="financeiro"><AdminFinanceiroMetricas /></ModuloRoute></ProtectedRoute>
           } />
           <Route path="/admin/equipe" element={
-            <ProtectedRoute><AdminRoute><AdminUsuarios /></AdminRoute></ProtectedRoute>
+            <ProtectedRoute><ModuloRoute modulo="equipe"><AdminUsuarios /></ModuloRoute></ProtectedRoute>
           } />
           <Route path="/admin/estoque" element={
-            <ProtectedRoute><AdminRoute><Estoque /></AdminRoute></ProtectedRoute>
+            <ProtectedRoute><ModuloRoute modulo="estoque"><Estoque /></ModuloRoute></ProtectedRoute>
           } />
           <Route path="/admin/impressora" element={
-            <ProtectedRoute><AdminRoute><AdminImpressora /></AdminRoute></ProtectedRoute>
+            <ProtectedRoute><ModuloRoute modulo="configuracoes"><AdminImpressora /></ModuloRoute></ProtectedRoute>
           } />
           <Route path="/admin/assinatura" element={
-            <ProtectedRoute><AdminRoute><AdminAssinatura /></AdminRoute></ProtectedRoute>
+            <ProtectedRoute><ModuloRoute modulo="configuracoes"><AdminAssinatura /></ModuloRoute></ProtectedRoute>
           } />
           <Route path="/admin/assinatura/renovar" element={
-            <ProtectedRoute><AdminRoute><AdminAssinaturaRenovar /></AdminRoute></ProtectedRoute>
+            <ProtectedRoute><ModuloRoute modulo="configuracoes"><AdminAssinaturaRenovar /></ModuloRoute></ProtectedRoute>
           } />
 
           {/* FALLBACK */}

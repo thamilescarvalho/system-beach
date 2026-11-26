@@ -9,12 +9,13 @@ import {
   extrairSubcomandasDaMesa,
   formatarIdentificacaoLocal
 } from '../utils/comandasUtils';
-import type { Categoria, ItemComanda, Mesa } from '../types';
+import type { Categoria, ItemComanda, Mesa, Produto, SetorProducao } from '../types';
+import { resolverSetorProduto } from '../utils/setorProducao';
+import { podeAcessarMesa, temPermissaoModulo } from '../utils/permissoes';
 import * as LucideIcons from '../utils/lucideIcons';
 
 type FiltroSetorKDS = 'todos' | 'bar' | 'cozinha';
 type FiltroEtapaKDS = 'ativos' | 'pendente' | 'preparo' | 'pronto';
-type SetorProducao = 'bar' | 'cozinha';
 
 interface ItemProducaoConsolidado {
   chave: string;
@@ -32,38 +33,6 @@ interface ItemProducaoConsolidado {
   }[];
 }
 
-const ICONES_BAR = new Set([
-  'Beer',
-  'Martini',
-  'Wine',
-  'WineGlass',
-  'GlassWater',
-  'CupSoda',
-  'Coffee',
-  'Snowflake'
-]);
-
-const PALAVRAS_BAR = [
-  'bebida',
-  'drink',
-  'cerveja',
-  'chopp',
-  'vinho',
-  'refrigerante',
-  'suco',
-  'agua',
-  'coco',
-  'cafe',
-  'caipirinha',
-  'dose',
-  'destilad',
-  'energetico',
-  'ice',
-  'long neck',
-  'balde',
-  'bar'
-];
-
 function normalizarTexto(valor?: string): string {
   return (valor || '')
     .normalize('NFD')
@@ -72,22 +41,22 @@ function normalizarTexto(valor?: string): string {
     .trim();
 }
 
-function resolverSetorItem(item: ItemComanda, categorias: Categoria[]): SetorProducao {
-  const nomeCatNorm = normalizarTexto(item.produto.categoria);
-  const categoriaEncontrada = categorias.find(
-    (c) => normalizarTexto(c.nome) === nomeCatNorm
-  );
+function resolverSetorItem(
+  item: ItemComanda,
+  categorias: Categoria[],
+  produtosCatalogo: Produto[]
+): SetorProducao {
+  const produtoAtual = produtosCatalogo.find((p) => p.id === item.produto.id);
+  const produtoParaResolver = produtoAtual
+    ? {
+        ...item.produto,
+        categoria: produtoAtual.categoria || item.produto.categoria,
+        subcategoria: produtoAtual.subcategoria ?? item.produto.subcategoria,
+        setor: produtoAtual.setor ?? item.produto.setor
+      }
+    : item.produto;
 
-  if (categoriaEncontrada?.icone && ICONES_BAR.has(categoriaEncontrada.icone)) {
-    return 'bar';
-  }
-
-  const textoCompleto = `${nomeCatNorm} ${normalizarTexto(item.produto.subcategoria)} ${normalizarTexto(item.produto.nome)}`;
-  if (PALAVRAS_BAR.some((palavra) => textoCompleto.includes(palavra))) {
-    return 'bar';
-  }
-
-  return 'cozinha';
+  return resolverSetorProduto(produtoParaResolver, categorias);
 }
 
 function calcularMinutosEspera(isoHoraPedido: string | undefined, agoraMs: number): number | null {
@@ -137,6 +106,8 @@ function tocarAlertaNovoPedido(): void {
 
 export function Cozinha() {
   const contexto = useContext(AppContext);
+  const garcomLogado = contexto?.garcomLogado;
+  const podeAbrirMesas = temPermissaoModulo(garcomLogado, 'mesas');
   const [agoraMs, setAgoraMs] = useState<number>(() => Date.now());
   const [filtroSetor, setFiltroSetor] = useState<FiltroSetorKDS>('todos');
   const [filtroEtapa, setFiltroEtapa] = useState<FiltroEtapaKDS>('ativos');
@@ -175,6 +146,10 @@ export function Cozinha() {
   const categorias: Categoria[] = useMemo(
     () => contexto?.categorias || [],
     [contexto?.categorias]
+  );
+  const produtos: Produto[] = useMemo(
+    () => contexto?.produtos || [],
+    [contexto?.produtos]
   );
 
   // Detecta entrada de novos itens pendentes para alerta sonoro opcional
@@ -262,7 +237,7 @@ export function Cozinha() {
         // Atualiza contadores globais, consolidação de produção e agrupa itens por comanda individual
         itensKdsMesa.forEach((item) => {
           const st = item.statusCozinha || 'pendente';
-          const setor = resolverSetorItem(item, categorias);
+          const setor = resolverSetorItem(item, categorias, produtos);
           const cmdId =
             item.comandaId ||
             (item.numeroComanda
@@ -347,7 +322,7 @@ export function Cozinha() {
           ).trim();
 
           const itensFiltrados = itensDaComanda.filter((item) => {
-            const setor = resolverSetorItem(item, categorias);
+            const setor = resolverSetorItem(item, categorias, produtos);
             if (filtroSetor !== 'todos' && setor !== filtroSetor) return false;
 
             const st = item.statusCozinha || 'pendente';
@@ -445,7 +420,7 @@ export function Cozinha() {
       },
       itensConsolidados: listaConsolidada
     };
-  }, [agoraMs, busca, categorias, filtroEtapa, filtroSetor, mesas]);
+  }, [agoraMs, busca, categorias, filtroEtapa, filtroSetor, mesas, produtos]);
 
   const avancarStatusItem = (numeroMesa: number, item: ItemComanda) => {
     if (!contexto?.atualizarStatusCozinha) return;
@@ -682,6 +657,14 @@ export function Cozinha() {
                   const nomeAtendente = mesa.garcomNome?.trim() || 'Equipe';
                   const esperaCritica = esperaMaxima !== null && esperaMaxima >= 15;
                   const itensAbertos = [...pendentes, ...emPreparo];
+                  const podeAbrirTicketComanda = podeAbrirMesas && podeAcessarMesa(garcomLogado, mesa);
+                  const classeBadgeMesa = `min-w-10 h-10 px-2 rounded-2xl flex items-center justify-center shrink-0 text-sm font-bold tabular-nums border ${
+                    tudoPronto
+                      ? 'bg-emerald-500 border-emerald-400 text-white'
+                      : temPreparo
+                        ? 'bg-amber-400 border-amber-300 text-slate-950'
+                        : 'bg-white/15 border-white/20 text-white'
+                  }`;
 
                   // Cabeçalho de alto contraste para distinguir imediatamente mesa/cliente dos itens abaixo
                   const estiloCabecalho = tudoPronto
@@ -707,19 +690,26 @@ export function Cozinha() {
                       <header className={`px-4 py-3.5 ${estiloCabecalho}`}>
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="flex items-center gap-3 min-w-0">
-                            <Link
-                              to={`/comanda/${mesa.numero}?comanda=${encodeURIComponent(comandaId)}`}
-                              title={`Abrir ${infoLocalTicket.rotulo}`}
-                              className={`min-w-10 h-10 px-2 rounded-2xl flex items-center justify-center shrink-0 text-sm font-bold tabular-nums border transition-transform hover:scale-105 ${
-                                tudoPronto
-                                  ? 'bg-emerald-500 border-emerald-400 text-white'
-                                  : temPreparo
-                                    ? 'bg-amber-400 border-amber-300 text-slate-950'
-                                    : 'bg-white/15 border-white/20 text-white'
-                              }`}
-                            >
-                              {infoLocalTicket.sigla}
-                            </Link>
+                            {podeAbrirTicketComanda ? (
+                              <Link
+                                to={`/comanda/${mesa.numero}?comanda=${encodeURIComponent(comandaId)}`}
+                                title={`Abrir ${infoLocalTicket.rotulo}`}
+                                className={`${classeBadgeMesa} transition-transform hover:scale-105`}
+                              >
+                                {infoLocalTicket.sigla}
+                              </Link>
+                            ) : (
+                              <span
+                                title={
+                                  podeAbrirMesas
+                                    ? 'Este guarda-sol está sendo atendido por outro garçom.'
+                                    : undefined
+                                }
+                                className={classeBadgeMesa}
+                              >
+                                {infoLocalTicket.sigla}
+                              </span>
+                            )}
 
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
@@ -842,7 +832,7 @@ export function Cozinha() {
                           const emPrep = item.statusCozinha === 'preparo';
                           const minEspera = calcularMinutosEspera(item.horaPedido, agoraMs);
                           const itemCritico = minEspera !== null && minEspera >= 15;
-                          const setorItem = resolverSetorItem(item, categorias);
+                          const setorItem = resolverSetorItem(item, categorias, produtos);
 
                           return (
                             <div
@@ -1053,20 +1043,20 @@ export function Cozinha() {
           aria-modal="true"
           aria-labelledby="titulo-resumo-producao"
           onClick={() => setResumoAberto(false)}
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200 font-sans"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[85dvh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-200"
+            className="w-full max-w-[92vw] sm:max-w-lg md:max-w-2xl max-h-[84dvh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
           >
-            <div className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-slate-100">
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 pb-3 border-b border-slate-100 shrink-0">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-700">
                   Preparo em Lote • {filtroSetor === 'todos' ? 'Bar & Cozinha' : filtroSetor}
                 </span>
                 <h3
                   id="titulo-resumo-producao"
-                  className="text-base sm:text-lg font-bold text-slate-900 mt-0.5"
+                  className="text-sm sm:text-base font-bold text-slate-900 mt-0.5"
                 >
                   Resumo de Produção Simultânea
                 </h3>
@@ -1081,7 +1071,7 @@ export function Cozinha() {
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-4 space-y-2.5">
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start">
               {itensConsolidados.map((grupo) => (
                 <div
                   key={grupo.chave}
@@ -1132,7 +1122,7 @@ export function Cozinha() {
               ))}
             </div>
 
-            <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 flex justify-end">
+            <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-slate-100 flex justify-end shrink-0 bg-slate-50/60">
               <button
                 type="button"
                 onClick={() => setResumoAberto(false)}
