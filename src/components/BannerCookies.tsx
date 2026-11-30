@@ -1,5 +1,6 @@
 // src/components/BannerCookies.tsx
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as LucideIcons from '../utils/lucideIcons';
 import {
   EVENTO_ABRIR_PREFERENCIAS_COOKIES,
@@ -179,18 +180,20 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
       )}
 
       {/* MODAL DE PERSONALIZAÇÃO DE COOKIES */}
-      {modalAberto && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="titulo-preferencias-cookies"
-          onClick={() => setModalAberto(false)}
-          className="fixed inset-0 z-60 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 font-sans animate-in fade-in duration-200"
-        >
+      {modalAberto &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[84dvh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-preferencias-cookies"
+            onClick={() => setModalAberto(false)}
+            className="fixed inset-0 z-70 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 font-sans animate-in fade-in duration-200"
           >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md sm:max-w-lg md:max-w-xl max-h-[85dvh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+            >
             <div className="flex items-start justify-between gap-3 px-4 sm:px-6 pt-4 pb-3 border-b border-slate-100 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
@@ -303,8 +306,9 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
               </div>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body
+        )}
     </>
   );
 }

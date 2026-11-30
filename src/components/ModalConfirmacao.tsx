@@ -1,5 +1,6 @@
 ﻿// src/components/ModalConfirmacao.tsx
-import React from 'react';
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import * as LucideIcons from '../utils/lucideIcons';
 
 export type TipoModalConfirmacao = 'perigo' | 'aviso' | 'primario';
@@ -29,7 +30,16 @@ export function ModalConfirmacao({
   onConfirmar,
   onCancelar
 }: ModalConfirmacaoProps) {
-  if (!aberto) return null;
+  useEffect(() => {
+    if (!aberto) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [aberto]);
+
+  if (!aberto || typeof document === 'undefined') return null;
 
   const configCores = {
     perigo: {
@@ -49,15 +59,15 @@ export function ModalConfirmacao({
     }
   }[tipo];
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-70 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-80 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-4 animate-in fade-in duration-200"
       onClick={() => !carregando && onCancelar()}
     >
       <div
-        className="w-full max-w-[90vw] sm:max-w-md bg-white border border-slate-200 rounded-3xl shadow-2xl shadow-slate-900/15 p-5 sm:p-6 max-h-[85dvh] overflow-y-auto relative flex flex-col items-center text-center animate-in zoom-in-95 duration-200 font-sans antialiased"
+        className="w-full max-w-sm sm:max-w-md bg-white border border-slate-200 rounded-3xl shadow-2xl shadow-slate-900/15 p-5 sm:p-6 max-h-[85dvh] overflow-y-auto relative flex flex-col items-center text-center animate-in zoom-in-95 duration-200 font-sans antialiased"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Botão de Fechar Rápido */}
@@ -112,6 +122,7 @@ export function ModalConfirmacao({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

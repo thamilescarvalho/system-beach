@@ -2353,6 +2353,7 @@ export function AdminFinanceiro() {
       <ModalContasFinanceiras
         aberto={modalContasAberto}
         onFechar={() => setModalContasAberto(false)}
+        onSucesso={(msg) => mostrarToast(msg, 'sucesso')}
         saldosPorConta={saldosContas.porConta}
         contaSelecionadaId={contaFiltroId}
         onSelecionarConta={(id) => {
@@ -2371,6 +2372,7 @@ export function AdminFinanceiro() {
         tipoInicial={tipoMovModal}
         contaInicialId={contaFiltroId || undefined}
         onFechar={() => setModalMovAberto(false)}
+        onSucesso={(msg) => mostrarToast(msg, 'sucesso')}
         saldosPorConta={saldosContas.porConta}
       />
 

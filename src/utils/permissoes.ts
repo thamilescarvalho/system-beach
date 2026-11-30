@@ -9,6 +9,10 @@ export interface DefinicaoModuloPermissao {
   grupo: 'Operação' | 'Gestão & Administração';
   rotaPrincipal: string;
   icone: 'Umbrella' | 'UtensilsCrossed' | 'Wallet' | 'Package' | 'BarChart3' | 'Users' | 'Settings';
+  /** true quando o módulo é comercializado à parte (add-on); false quando já vem incluso no plano base. */
+  cobradoAParte: boolean;
+  /** Destaques objetivos exibidos na vitrine de Assinatura e no painel de módulos. */
+  beneficios: readonly string[];
 }
 
 export const CATALOGO_PERMISSOES: readonly DefinicaoModuloPermissao[] = [
@@ -19,7 +23,9 @@ export const CATALOGO_PERMISSOES: readonly DefinicaoModuloPermissao[] = [
     descricao: 'Abrir guarda-sóis, lançar pedidos e gerenciar comandas',
     grupo: 'Operação',
     rotaPrincipal: '/mesas',
-    icone: 'Umbrella'
+    icone: 'Umbrella',
+    cobradoAParte: false,
+    beneficios: ['Mapa de guarda-sóis em tempo real', 'Subcomandas e divisão de conta']
   },
   {
     id: 'cozinha',
@@ -28,7 +34,9 @@ export const CATALOGO_PERMISSOES: readonly DefinicaoModuloPermissao[] = [
     descricao: 'Visualizar e atualizar status da fila de preparo',
     grupo: 'Operação',
     rotaPrincipal: '/cozinha',
-    icone: 'UtensilsCrossed'
+    icone: 'UtensilsCrossed',
+    cobradoAParte: false,
+    beneficios: ['Fila KDS por setor Bar/Cozinha', 'Alertas instantâneos de pedido pronto']
   },
   {
     id: 'caixa',
@@ -37,7 +45,9 @@ export const CATALOGO_PERMISSOES: readonly DefinicaoModuloPermissao[] = [
     descricao: 'Consultar fechamentos, recebimentos e vales pessoais',
     grupo: 'Operação',
     rotaPrincipal: '/painel',
-    icone: 'Wallet'
+    icone: 'Wallet',
+    cobradoAParte: false,
+    beneficios: ['Histórico de comandas fechadas', 'Acompanhamento de vales da equipe']
   },
   {
     id: 'estoque',
@@ -46,16 +56,25 @@ export const CATALOGO_PERMISSOES: readonly DefinicaoModuloPermissao[] = [
     descricao: 'Criar e editar produtos, categorias, saldos e área de preparo',
     grupo: 'Gestão & Administração',
     rotaPrincipal: '/admin/estoque',
-    icone: 'Package'
+    icone: 'Package',
+    cobradoAParte: false,
+    beneficios: ['Cardápio com fotos e categorias', 'Controle automático de baixa e inventário']
   },
   {
     id: 'financeiro',
-    titulo: 'Financeiro e Fluxo',
+    titulo: 'Financeiro',
     tituloCurto: 'Financeiro',
     descricao: 'Contas financeiras, entradas, saídas, notas de compra e métricas',
     grupo: 'Gestão & Administração',
     rotaPrincipal: '/admin/financeiro',
-    icone: 'BarChart3'
+    icone: 'BarChart3',
+    cobradoAParte: true,
+    beneficios: [
+      'Fluxo de caixa em tempo real e múltiplas contas',
+      'Notas de compra integradas ao estoque',
+      'Gestão de vales, comissões e saídas operacionais',
+      'BI executivo com lucro líquido e métricas por período'
+    ]
   },
   {
     id: 'equipe',
@@ -64,7 +83,9 @@ export const CATALOGO_PERMISSOES: readonly DefinicaoModuloPermissao[] = [
     descricao: 'Cadastrar colaboradores e definir permissões do sistema',
     grupo: 'Gestão & Administração',
     rotaPrincipal: '/admin/equipe',
-    icone: 'Users'
+    icone: 'Users',
+    cobradoAParte: false,
+    beneficios: ['Perfis individuais e bloqueio rápido', 'Controle granular por área do sistema']
   },
   {
     id: 'configuracoes',
@@ -73,15 +94,100 @@ export const CATALOGO_PERMISSOES: readonly DefinicaoModuloPermissao[] = [
     descricao: 'Dados da empresa, impressora térmica e assinatura',
     grupo: 'Gestão & Administração',
     rotaPrincipal: '/admin',
-    icone: 'Settings'
+    icone: 'Settings',
+    cobradoAParte: false,
+    beneficios: ['Identidade do estabelecimento', 'Impressão térmica Bluetooth/USB']
   }
 ] as const;
 
 /**
  * Módulos comercializados à parte do plano base (add-ons).
- * Espelha `modulos_catalogo.cobrado_a_parte` — o bloqueio real é feito via RLS no banco.
+ * Derivado automaticamente de `CATALOGO_PERMISSOES` — o bloqueio real é feito via RLS no banco.
  */
-export const MODULOS_ADICIONAIS: ReadonlySet<ModuloPermissao> = new Set<ModuloPermissao>(['financeiro']);
+export const MODULOS_ADICIONAIS: ReadonlySet<ModuloPermissao> = new Set<ModuloPermissao>(
+  CATALOGO_PERMISSOES.filter((m) => m.cobradoAParte).map((m) => m.id)
+);
+
+export function obterModulosPlanoBase(): DefinicaoModuloPermissao[] {
+  return CATALOGO_PERMISSOES.filter((m) => !m.cobradoAParte);
+}
+
+export function obterModulosAdicionaisCatalogo(): DefinicaoModuloPermissao[] {
+  return CATALOGO_PERMISSOES.filter((m) => m.cobradoAParte);
+}
+
+export type IdPeriodoModulo =
+  | 'plano'
+  | '7_dias'
+  | '30_dias'
+  | 'trimestral'
+  | 'semestral'
+  | 'anual'
+  | 'personalizado';
+
+export interface OpcaoPeriodoModulo {
+  id: IdPeriodoModulo;
+  nome: string;
+  resumo: string;
+  dias: number | null;
+}
+
+export const PERIODOS_MODULO: readonly OpcaoPeriodoModulo[] = [
+  { id: 'plano', nome: 'Acompanhar licença do plano', resumo: 'Ciclo do plano', dias: null },
+  { id: '7_dias', nome: '7 dias (Degustação)', resumo: '7 dias', dias: 7 },
+  { id: '30_dias', nome: '30 dias (Mensal)', resumo: '30 dias', dias: 30 },
+  { id: 'trimestral', nome: '90 dias (Trimestral)', resumo: '90 dias', dias: 90 },
+  { id: 'semestral', nome: '180 dias (Semestral)', resumo: '180 dias', dias: 180 },
+  { id: 'anual', nome: '365 dias (Anual)', resumo: '365 dias', dias: 365 },
+  { id: 'personalizado', nome: 'Data personalizada', resumo: 'Personalizado', dias: null }
+] as const;
+
+export function calcularDataVencimentoModulo(
+  periodo: IdPeriodoModulo,
+  dataBase: Date = new Date()
+): string {
+  const opcao = PERIODOS_MODULO.find((p) => p.id === periodo);
+  if (!opcao || opcao.dias === null) return '';
+  const alvo = new Date(dataBase);
+  alvo.setDate(alvo.getDate() + opcao.dias);
+  const ano = alvo.getFullYear();
+  const mes = String(alvo.getMonth() + 1).padStart(2, '0');
+  const dia = String(alvo.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
+export function normalizarDataModuloYMD(valor?: string | null): string {
+  if (!valor) return '';
+  return valor.split('T')[0] || '';
+}
+
+export function calcularDiasRestantesModulo(dataIsoOrYmd?: string | null): number | null {
+  const ymd = normalizarDataModuloYMD(dataIsoOrYmd);
+  if (!ymd) return null;
+  const [ano, mes, dia] = ymd.split('-').map(Number);
+  if (!ano || !mes || !dia) return null;
+  const limite = new Date(ano, mes - 1, dia, 23, 59, 59, 999);
+  if (Number.isNaN(limite.getTime())) return null;
+  return Math.ceil((limite.getTime() - Date.now()) / 86_400_000) - 1;
+}
+
+export function formatarDataModuloBR(dataIsoOrYmd?: string | null): string {
+  const ymd = normalizarDataModuloYMD(dataIsoOrYmd);
+  if (!ymd) return '';
+  const [ano, mes, dia] = ymd.split('-');
+  if (!ano || !mes || !dia) return '';
+  return `${dia}/${mes}/${ano}`;
+}
+
+export function ehModuloVigente(ativo: boolean, dataVencimento?: string | null): boolean {
+  if (!ativo) return false;
+  const dias = calcularDiasRestantesModulo(dataVencimento);
+  return dias === null || dias >= 0;
+}
+
+export function obterRotuloPeriodoModulo(ciclo?: string | null): string {
+  return PERIODOS_MODULO.find((p) => p.id === ciclo)?.resumo || 'Ciclo do plano';
+}
 
 export function moduloIncluidoNoPlano(
   modulo: ModuloPermissao,
@@ -247,10 +353,12 @@ export function obterPrimeiraRotaPermitida(
 }
 
 export function contarPermissoesAtivas(
-  permissoes: PermissoesUsuario
+  permissoes: PermissoesUsuario,
+  modulosNaoContratados?: ReadonlySet<ModuloPermissao>
 ): number {
   return CATALOGO_PERMISSOES.reduce(
-    (acc, mod) => (permissoes[mod.id] ? acc + 1 : acc),
+    (acc, mod) =>
+      permissoes[mod.id] && !modulosNaoContratados?.has(mod.id) ? acc + 1 : acc,
     0
   );
 }

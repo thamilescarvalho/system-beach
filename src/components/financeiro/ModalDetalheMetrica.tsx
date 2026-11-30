@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as LucideIcons from 'lucide-react';
 import { formatarMoeda } from './financeiroUtils';
 import type {
@@ -207,7 +208,7 @@ function ModalDetalheConteudo({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="relative w-full max-w-[92vw] sm:max-w-lg md:max-w-xl bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl shadow-slate-900/15 max-h-[84dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150 font-sans"
+      className="relative w-full max-w-md sm:max-w-lg md:max-w-xl mx-auto bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl shadow-slate-900/15 max-h-[85dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150 font-sans"
     >
       {/* Brilho especular 5D superior */}
       <div
@@ -660,24 +661,31 @@ export function ModalDetalheMetrica(props: ModalDetalheMetricaProps) {
 
   useEffect(() => {
     if (!tipo) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [tipo, onClose]);
 
-  if (!tipo) return null;
+  if (!tipo || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Detalhamento da métrica"
       onClick={onClose}
-      className="fixed inset-0 z-70 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-80 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
     >
       <ModalDetalheConteudo key={tipo} {...props} tipo={tipo} />
-    </div>
+    </div>,
+    document.body
   );
 }

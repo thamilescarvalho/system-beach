@@ -24,6 +24,7 @@ interface ModalMovimentacaoCaixaProps {
   tipoInicial?: TipoMovimentacaoCaixa;
   contaInicialId?: string;
   onFechar: () => void;
+  onSucesso?: (mensagem: string) => void;
   saldosPorConta: Map<string, ResumoSaldoConta>;
 }
 
@@ -31,6 +32,7 @@ function ModalMovimentacaoCaixaConteudo({
   tipoInicial,
   contaInicialId,
   onFechar,
+  onSucesso,
   saldosPorConta
 }: Omit<ModalMovimentacaoCaixaProps, 'aberto'>) {
   const { contasFinanceiras, garcomLogado, registrarMovimentacaoCaixa } = useAppContext();
@@ -113,6 +115,13 @@ function ModalMovimentacaoCaixaConteudo({
           (tipo === 'transferencia' ? 'Transferência entre contas' : categoria),
         usuarioNome: garcomLogado?.nome || 'Administrador'
       });
+      const resumo =
+        tipo === 'entrada'
+          ? `Entrada de ${formatarMoeda(valorNumero)} registrada!`
+          : tipo === 'transferencia'
+            ? `Transferência de ${formatarMoeda(valorNumero)} realizada!`
+            : `Saída de ${formatarMoeda(valorNumero)} registrada!`;
+      onSucesso?.(resumo);
       onFechar();
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro ao registrar movimentação.');
@@ -382,6 +391,7 @@ export function ModalMovimentacaoCaixa(props: ModalMovimentacaoCaixaProps) {
       tipoInicial={props.tipoInicial}
       contaInicialId={props.contaInicialId}
       onFechar={props.onFechar}
+      onSucesso={props.onSucesso}
       saldosPorConta={props.saldosPorConta}
     />
   );

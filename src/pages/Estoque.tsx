@@ -1858,7 +1858,7 @@ export function Estoque() {
       {/* MODAL: DETALHES DO PRODUTO E AÇÕES RÁPIDAS DE ESTOQUE     */}
       {/* ========================================================= */}
       {produtoDetalhe && !modalEntradaAberto && !modalInventarioAberto && !modalNovoProduto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
           <div className="absolute inset-0" onClick={() => setProdutoDetalhe(null)} />
           <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-md md:max-w-lg max-h-[85dvh] shadow-2xl border border-slate-200 relative animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
             {/* Cabeçalho do produto */}

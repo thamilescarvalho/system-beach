@@ -236,7 +236,7 @@ export function Painel() {
   };
 
   return (
-    <div className="min-h-dvh bg-slate-100/80 font-sans flex flex-col relative antialiased text-slate-800 pb-24 md:pb-12 md:pl-18">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-100/80 font-sans flex flex-col relative antialiased text-slate-800 pb-24 md:pb-12 md:pl-18">
       <div className="print:hidden">
         <Header />
 
@@ -588,7 +588,7 @@ export function Painel() {
 
       {/* MODAL: FORMAS DE PAGAMENTO RECEBIDAS NO PERÍODO */}
       {modalPagamentosAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200 font-sans print:hidden">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200 font-sans print:hidden">
           <div className="absolute inset-0" onClick={() => setModalPagamentosAberto(false)} />
 
           <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-md md:max-w-xl max-h-[85dvh] overflow-y-auto shadow-2xl border border-slate-100 relative z-10 animate-in zoom-in-95 duration-200 p-4 sm:p-6">
@@ -717,7 +717,7 @@ export function Painel() {
 
       {/* MODAL: VALES & REPASSES */}
       {modalRecebimentosAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200 font-sans print:hidden">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200 font-sans print:hidden">
           <div className="absolute inset-0" onClick={() => setModalRecebimentosAberto(false)} />
 
           <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[84dvh] shadow-2xl border border-slate-100 relative z-10 animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
@@ -856,7 +856,7 @@ export function Painel() {
 
       {/* MODAL: CUPOM DE COMPROVANTE DO ESTABELECIMENTO (PADRÃO ENTREGA AO CLIENTE) */}
       {vendaSelecionada && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
           <div className="absolute inset-0" onClick={() => setVendaSelecionada(null)} />
 
           <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-md max-h-[85dvh] shadow-2xl border border-slate-200/80 relative z-10 animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">

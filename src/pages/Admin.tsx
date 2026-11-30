@@ -1,5 +1,5 @@
 ﻿// src/pages/Admin.tsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as LucideIcons from '../utils/lucideIcons';
@@ -210,7 +210,23 @@ export function Admin() {
   const [emailContato, setEmailContato] = useState<string>('');
   const [salvando, setSalvando] = useState<boolean>(false);
   const [erro, setErro] = useState<string>('');
-  const [sucesso, setSucesso] = useState<boolean>(false);
+  const [toast, setToast] = useState<{ mensagem: string; tipo: 'sucesso' | 'erro' } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const mostrarToast = useCallback((mensagem: string, tipo: 'sucesso' | 'erro' = 'sucesso') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ mensagem, tipo });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Modal: Excluir Conta
   const [modalExcluirConta, setModalExcluirConta] = useState<boolean>(false);
@@ -225,7 +241,6 @@ export function Admin() {
       setEmailContato(dadosEmpresa.email_contato || '');
     }
     setErro('');
-    setSucesso(false);
     setModalEmpresa(true);
   };
 
@@ -237,30 +252,34 @@ export function Admin() {
     const telLimpo = extrairDigitos(telefone);
     const emailLimpo = emailContato.trim().toLowerCase();
 
+    const falharValidacao = (msg: string) => {
+      setErro(msg);
+      mostrarToast(msg, 'erro');
+    };
+
     if (nomeLimpo.length < 3) {
-      setErro('O nome do estabelecimento deve ter no mínimo 3 caracteres.');
+      falharValidacao('O nome do estabelecimento deve ter no mínimo 3 caracteres.');
       return;
     }
     if (exibicaoLimpa.length === 1 || exibicaoLimpa.length > LIMITE_NOME_EXIBICAO) {
-      setErro(`O nome de exibição deve ter entre 2 e ${LIMITE_NOME_EXIBICAO} caracteres.`);
+      falharValidacao(`O nome de exibição deve ter entre 2 e ${LIMITE_NOME_EXIBICAO} caracteres.`);
       return;
     }
     if (docLimpo && !validarDocumentoBrasil(docLimpo).valido) {
-      setErro('CPF ou CNPJ inválido. Verifique os dígitos informados.');
+      falharValidacao('CPF ou CNPJ inválido. Verifique os dígitos informados.');
       return;
     }
     if (telLimpo && !validarTelefoneBR(telLimpo)) {
-      setErro('Telefone / WhatsApp inválido. Digite DDD + número completo.');
+      falharValidacao('Telefone / WhatsApp inválido. Digite DDD + número completo.');
       return;
     }
     if (emailLimpo && !validarEmail(emailLimpo)) {
-      setErro('E-mail de contato comercial inválido.');
+      falharValidacao('E-mail de contato comercial inválido.');
       return;
     }
 
     setSalvando(true);
     setErro('');
-    setSucesso(false);
 
     try {
       await atualizarDadosMinhaEmpresa({
@@ -271,12 +290,13 @@ export function Admin() {
         email_contato: emailLimpo || undefined
       });
 
-      setSucesso(true);
-      setTimeout(() => {
-        setModalEmpresa(false);
-      }, 900);
+      setModalEmpresa(false);
+      mostrarToast('Dados do estabelecimento atualizados com sucesso!', 'sucesso');
     } catch (err: unknown) {
-      setErro(err instanceof Error ? err.message : 'Não foi possível salvar os dados. Tente novamente.');
+      const msgErro =
+        err instanceof Error ? err.message : 'Não foi possível salvar os dados. Tente novamente.';
+      setErro(msgErro);
+      mostrarToast(msgErro, 'erro');
     } finally {
       setSalvando(false);
     }
@@ -321,9 +341,29 @@ export function Admin() {
   const previewPersonalizado = nomeExibicao.trim().length > 0;
 
   return (
-    <div className="min-h-dvh bg-white font-sans flex flex-col relative antialiased text-slate-800 md:pl-18">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-white font-sans flex flex-col relative antialiased text-slate-800 md:pl-18">
       {/* HEADER GLOBAL */}
       <Header />
+
+      {/* TOAST SEMPRE VISÍVEL ACIMA DE MODAIS */}
+      {toast && (
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-100 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300 px-4 w-full max-w-md flex justify-center">
+          <div
+            className={`px-5 py-3.5 rounded-2xl shadow-xl border backdrop-blur-md flex items-center gap-3 text-xs sm:text-sm font-medium ${
+              toast.tipo === 'sucesso'
+                ? 'bg-slate-900 text-emerald-400 border-emerald-500/30'
+                : 'bg-rose-600 text-white border-rose-500'
+            }`}
+          >
+            {toast.tipo === 'sucesso' ? (
+              <LucideIcons.CheckCircle2 size={18} className="shrink-0" />
+            ) : (
+              <LucideIcons.AlertCircle size={18} className="shrink-0" />
+            )}
+            <span>{toast.mensagem}</span>
+          </div>
+        </div>
+      )}
 
       {/* CONTEÚDO PRINCIPAL — ESTILO SETTINGS MINIMALISTA */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 md:px-8 lg:px-10 pt-22 pb-28 md:pt-24 md:pb-12">
@@ -623,7 +663,7 @@ export function Admin() {
       {/* MODAL: PREFERÊNCIAS DE NOTIFICAÇÕES */}
       {modalNotificacoes && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
+          className="fixed inset-0 z-70 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
           onClick={() => setModalNotificacoes(false)}
         >
           <div
@@ -753,7 +793,7 @@ export function Admin() {
       {/* MODAL: GESTÃO DA MINHA EMPRESA (DADOS CADASTRAIS + IDENTIDADE) */}
       {modalEmpresa && podeConfiguracoes && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
+          className="fixed inset-0 z-70 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
           onClick={() => !salvando && setModalEmpresa(false)}
         >
           <div
@@ -941,18 +981,11 @@ export function Admin() {
                 </div>
               )}
 
-              {/* Feedback de Erro ou Sucesso */}
+              {/* Feedback de Erro */}
               {erro && (
                 <div className="flex items-center gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">
                   <LucideIcons.AlertCircle size={14} className="shrink-0" />
                   <span>{erro}</span>
-                </div>
-              )}
-
-              {sucesso && (
-                <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2">
-                  <LucideIcons.CheckCircle2 size={14} className="shrink-0" />
-                  <span>Dados atualizados com sucesso!</span>
                 </div>
               )}
 

@@ -9,6 +9,7 @@ import { useAppContext } from './context/AppContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ConexaoStatus } from './components/ConexaoStatus';
 import { ModuloNaoContratado } from './components/ModuloNaoContratado';
+import { MonitorSincronizacaoGlobal5D, SincronizandoPraia5D } from './components/SincronizandoPraia5D';
 import type { ModuloPermissao } from './types';
 import {
   obterPrimeiraRotaPermitida,
@@ -42,11 +43,7 @@ const AssinaturaPendente = lazy(() => import('./pages/AssinaturaPendente').then(
 const MeuPerfil = lazy(() => import('./pages/MeuPerfil').then(m => ({ default: m.MeuPerfil })));
 
 function CarregandoTela() {
-  return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-      <div className="w-9 h-9 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
-    </div>
-  );
+  return <SincronizandoPraia5D />;
 }
 
 function ModuloRoute({ modulo, children }: { modulo: ModuloPermissao; children: ReactNode }) {
@@ -79,11 +76,15 @@ function SuperAdminRoute({ children }: { children: ReactNode }) {
   const contexto = useAppContext();
 
   if (contexto.carregandoContexto) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-10 h-10 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
-      </div>
-    );
+    if (contexto.garcomLogado?.cargo === 'super_admin') {
+      return (
+        <>
+          {children}
+          <SincronizandoPraia5D />
+        </>
+      );
+    }
+    return <SincronizandoPraia5D />;
   }
 
   if (!contexto.garcomLogado || contexto.garcomLogado.cargo !== 'super_admin') {
@@ -97,11 +98,15 @@ function AuthRoute({ children }: { children: ReactNode }) {
   const contexto = useAppContext();
 
   if (contexto.carregandoContexto) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="w-10 h-10 border-4 border-slate-200 border-t-emerald-600 rounded-full animate-spin" />
-      </div>
-    );
+    if (contexto.garcomLogado) {
+      return (
+        <>
+          {children}
+          <SincronizandoPraia5D />
+        </>
+      );
+    }
+    return <SincronizandoPraia5D />;
   }
 
   if (!contexto.garcomLogado) return <Navigate to="/login" replace />;
@@ -135,11 +140,7 @@ function RootRoute() {
   }
 
   if (contexto.carregandoContexto) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <div className="w-10 h-10 border-4 border-slate-800 border-t-teal-400 rounded-full animate-spin" />
-      </div>
-    );
+    return <SincronizandoPraia5D />;
   }
 
   // Visitantes não autenticados veem a Landing Page comercial
@@ -175,6 +176,7 @@ export function App() {
   return (
     <AppProvider>
       <ConexaoStatus />
+      <MonitorSincronizacaoGlobal5D />
       <BrowserRouter>
         <Suspense fallback={<CarregandoTela />}>
           <Routes>

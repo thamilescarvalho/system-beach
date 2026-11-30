@@ -1,5 +1,5 @@
 ﻿// src/pages/MesasGarcom.tsx
-import { useContext, useState, useEffect, useMemo } from 'react';
+import { useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { AppContext } from '../context/AppContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Header } from '../components/Header';
@@ -31,6 +31,23 @@ export function MesasGarcom() {
 
   const [filtroStatus, setFiltroStatus] = useState<FiltroMapaMesas>('todas');
   const [alerta, setAlerta] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ mensagem: string; tipo: 'sucesso' | 'erro' } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const mostrarToast = useCallback((mensagem: string, tipo: 'sucesso' | 'erro' = 'sucesso') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ mensagem, tipo });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Modal de abertura da mesa (apenas Nome do Cliente)
   const [modalAberturaMesa, setModalAberturaMesa] = useState<{
@@ -206,10 +223,13 @@ export function MesasGarcom() {
           return;
         }
         await contexto.editarMesa(idMesa, { numero });
+        setModalAdminAberto(false);
+        mostrarToast(`Guarda-sol ${numero} atualizado com sucesso!`);
       } else {
         await contexto.adicionarMesa(numero);
+        setModalAdminAberto(false);
+        mostrarToast(`Guarda-sol ${numero} adicionado ao mapa!`);
       }
-      setModalAdminAberto(false);
     } catch (error) {
       console.error('Erro ao salvar a mesa:', error);
       dispararAlerta('Ocorreu um erro ao salvar o guarda-sol.');
@@ -232,6 +252,7 @@ export function MesasGarcom() {
         try {
           await contexto.removerMesa(num);
           setModalAdminAberto(false);
+          mostrarToast(`Guarda-sol ${num} removido.`);
         } catch (error) {
           console.error('Erro ao excluir a mesa:', error);
           dispararAlerta('Ocorreu um erro ao excluir o guarda-sol.');
@@ -241,12 +262,32 @@ export function MesasGarcom() {
   };
 
   return (
-    <div className="min-h-dvh bg-slate-200/50 font-sans text-slate-900 relative">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-200/50 font-sans text-slate-900 relative">
       <Header />
+
+      {/* Toast flutuante sempre visível */}
+      {toast && (
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-100 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300 px-4 w-full max-w-md flex justify-center">
+          <div
+            className={`px-5 py-3 rounded-2xl shadow-xl border backdrop-blur-md flex items-center gap-2.5 text-xs sm:text-sm font-medium ${
+              toast.tipo === 'sucesso'
+                ? 'bg-slate-900 text-emerald-400 border-emerald-500/30'
+                : 'bg-rose-600 text-white border-rose-500'
+            }`}
+          >
+            {toast.tipo === 'sucesso' ? (
+              <LucideIcons.CheckCircle2 size={17} className="shrink-0" />
+            ) : (
+              <LucideIcons.AlertCircle size={17} className="shrink-0" />
+            )}
+            <span>{toast.mensagem}</span>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Alerta / Acesso Negado */}
       {alerta && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200 font-sans">
+        <div className="fixed inset-0 z-100 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200 font-sans">
           <div className="absolute inset-0" onClick={() => setAlerta(null)} />
           <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-2xl border border-slate-100 w-full max-w-[90vw] sm:max-w-sm max-h-[85dvh] overflow-y-auto relative z-10 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
             <div className="w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center mb-4 text-rose-500 shadow-inner">

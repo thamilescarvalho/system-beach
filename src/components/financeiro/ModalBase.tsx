@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export type TomIconeModal = 'emerald' | 'rose' | 'amber' | 'blue' | 'purple' | 'slate';
@@ -29,9 +30,9 @@ const CLASSES_TOM_ICONE: Record<TomIconeModal, string> = {
 };
 
 const CLASSES_TAMANHO: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'max-w-[92vw] sm:max-w-md md:max-w-lg',
-  md: 'max-w-[92vw] sm:max-w-lg md:max-w-xl',
-  lg: 'max-w-[92vw] sm:max-w-xl md:max-w-2xl lg:max-w-3xl'
+  sm: 'max-w-md sm:max-w-md md:max-w-lg',
+  md: 'max-w-lg sm:max-w-lg md:max-w-xl',
+  lg: 'max-w-xl sm:max-w-xl md:max-w-2xl lg:max-w-3xl'
 };
 
 export function ModalBase({
@@ -42,7 +43,7 @@ export function ModalBase({
   icone,
   tomIcone = 'emerald',
   tamanho = 'md',
-  zIndexClass = 'z-50',
+  zIndexClass = 'z-70',
   bloqueado = false,
   headerExtra,
   footer,
@@ -100,9 +101,9 @@ export function ModalBase({
     };
   }, [aberto, bloqueado, onFechar]);
 
-  if (!aberto) return null;
+  if (!aberto || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       className={`fixed inset-0 ${zIndexClass} bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150 font-sans print:hidden`}
       role="presentation"
@@ -160,6 +161,7 @@ export function ModalBase({
           <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-t border-slate-100 bg-white shrink-0">{footer}</div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

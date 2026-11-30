@@ -29,6 +29,7 @@ import {
 import { ModalConfirmacao, type TipoModalConfirmacao } from '../components/ModalConfirmacao';
 import { AvatarUsuario } from '../components/AvatarUsuario';
 import { PainelModulosEmpresa } from '../components/PainelModulosEmpresa';
+import { SincronizandoPraia5D } from '../components/SincronizandoPraia5D';
 import {
   carregarFaturasGeradasBancoEmpresa,
   excluirFaturaNaoPaga,
@@ -50,6 +51,7 @@ interface EmpresaMaster {
   email_contato?: string | null;
   modulos_ativos?: string[];
   valor_modulos_mensal?: number;
+  cancelar_assinatura_ao_vencer?: boolean;
 }
 
 interface DBUsuario {
@@ -996,6 +998,7 @@ export function SuperAdminDashboard() {
     const falhar = (mensagem: string, aba: 'dados' | 'licenca') => {
       setErroEdicaoEmpresa(mensagem);
       setAbaEdicaoEmpresa(aba);
+      mostrarToast(mensagem, 'erro');
     };
 
     if (nomeLimpo.length < 3) return falhar('O nome do estabelecimento deve ter no mínimo 3 caracteres.', 'dados');
@@ -1059,7 +1062,9 @@ export function SuperAdminDashboard() {
       mostrarToast('Dados do estabelecimento salvos com sucesso!', 'sucesso');
       setEmpresaEdicao(null);
     } catch (error) {
-      setErroEdicaoEmpresa(extrairMensagemErro(error));
+      const msgErro = extrairMensagemErro(error);
+      setErroEdicaoEmpresa(msgErro);
+      mostrarToast(msgErro, 'erro');
     } finally {
       setLoadingEdicao(false);
     }
@@ -1605,22 +1610,12 @@ export function SuperAdminDashboard() {
   const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || 'https://edpubwaxpzwnqlyjscwk.supabase.co';
   const urlWebhookOficial = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/mercadopago-webhook`;
 
-  if (loading) {
-    return (
-      <div className="min-h-dvh bg-slate-50 flex flex-col items-center justify-center font-sans gap-4 pt-safe pb-safe">
-        <div className="w-12 h-12 border-4 border-slate-200 border-t-fuchsia-800 rounded-full animate-spin" />
-        <p className="text-xs font-medium text-slate-500 animate-pulse">
-          Carregando Command Center...
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-dvh w-full bg-slate-100/70 text-slate-900 font-sans pb-safe-24 relative overflow-x-hidden selection:bg-slate-900 selection:text-white">
+      {loading && <SincronizandoPraia5D />}
       {/* TOAST FLUTUANTE */}
       {toast && (
-        <div className="fixed top-safe-5 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-top-4 fade-in duration-300 px-4 w-full max-w-md">
+        <div className="fixed top-safe-5 left-1/2 -translate-x-1/2 z-100 pointer-events-none animate-in slide-in-from-top-4 fade-in duration-300 px-4 w-full max-w-md">
           <div
             className={`px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 text-xs font-medium tracking-tight border backdrop-blur-md ${
               toast.tipo === 'sucesso'
@@ -2128,30 +2123,38 @@ export function SuperAdminDashboard() {
                             </div>
                           </div>
 
-                          <span
-                            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shadow-2xs ${
-                              isBloqueada
-                                ? 'bg-rose-50/90 text-rose-700 border-rose-200/70'
-                                : isPendente
-                                  ? 'bg-slate-100/90 text-slate-600 border-slate-200/80'
-                                  : isDegustacao
-                                    ? 'bg-amber-50/90 text-amber-700 border-amber-200/70'
-                                    : 'bg-emerald-50/90 text-emerald-700 border-emerald-200/70'
-                            }`}
-                          >
-                            <span role="img" aria-hidden="true" className="text-[10px] leading-none">
-                              {isBloqueada ? '🔴' : isPendente ? '⏳' : isDegustacao ? '🎁' : '🟢'}
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span
+                              className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shadow-2xs ${
+                                isBloqueada
+                                  ? 'bg-rose-50/90 text-rose-700 border-rose-200/70'
+                                  : isPendente
+                                    ? 'bg-slate-100/90 text-slate-600 border-slate-200/80'
+                                    : isDegustacao
+                                      ? 'bg-amber-50/90 text-amber-700 border-amber-200/70'
+                                      : 'bg-emerald-50/90 text-emerald-700 border-emerald-200/70'
+                              }`}
+                            >
+                              <span role="img" aria-hidden="true" className="text-[10px] leading-none">
+                                {isBloqueada ? '🔴' : isPendente ? '⏳' : isDegustacao ? '🎁' : '🟢'}
+                              </span>
+                              <span>
+                                {isBloqueada
+                                  ? 'Suspenso'
+                                  : isPendente
+                                    ? 'Pendente'
+                                    : isDegustacao
+                                      ? 'Teste'
+                                      : 'Ativo'}
+                              </span>
                             </span>
-                            <span>
-                              {isBloqueada
-                                ? 'Suspenso'
-                                : isPendente
-                                  ? 'Pendente'
-                                  : isDegustacao
-                                    ? 'Teste'
-                                    : 'Ativo'}
-                            </span>
-                          </span>
+
+                            {emp.cancelar_assinatura_ao_vencer && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200/80 text-amber-800 text-[10px] font-semibold whitespace-nowrap">
+                                Cancelamento agendado
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {/* Rodapé Minimalista: Indicador de Detalhes + Quick Actions 3D Compactas */}
@@ -4074,7 +4077,9 @@ export function SuperAdminDashboard() {
                   empresaId={empresaEdicao.id}
                   cicloCobranca={editCiclo}
                   valorPlanoMensal={editStatus === 'degustacao' ? 0 : editMensalidade}
+                  dataVencimentoPlano={editVencimento || empresaEdicao.data_vencimento || null}
                   onNotificar={mostrarToast}
+                  onSalvoComFechamento={() => setEmpresaEdicao(null)}
                   onAtualizado={({ modulosAtivos, valorModulosMensal }) => {
                     setEmpresas((prev) =>
                       prev.map((emp) =>

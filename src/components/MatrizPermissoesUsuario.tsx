@@ -29,8 +29,14 @@ const MAPA_ICONES_MODULO: Record<DefinicaoModuloPermissao['icone'], LucideIcons.
   Settings: LucideIcons.Settings
 };
 
-function moduloBateComPreset(permissoes: PermissoesUsuario, preset: PresetPermissao): boolean {
-  return CATALOGO_PERMISSOES.every((mod) => permissoes[mod.id] === preset.permissoes[mod.id]);
+function moduloBateComPreset(
+  permissoes: PermissoesUsuario,
+  preset: PresetPermissao,
+  modulosNaoContratados?: ReadonlySet<ModuloPermissao>
+): boolean {
+  return CATALOGO_PERMISSOES.every(
+    (mod) => modulosNaoContratados?.has(mod.id) || permissoes[mod.id] === preset.permissoes[mod.id]
+  );
 }
 
 export function MatrizPermissoesUsuario({
@@ -42,8 +48,8 @@ export function MatrizPermissoesUsuario({
   ocultarCabecalho = false,
   modulosNaoContratados
 }: MatrizPermissoesUsuarioProps) {
-  const totalModulos = CATALOGO_PERMISSOES.length;
-  const ativas = contarPermissoesAtivas(permissoes);
+  const totalModulos = CATALOGO_PERMISSOES.filter((m) => !modulosNaoContratados?.has(m.id)).length;
+  const ativas = contarPermissoesAtivas(permissoes, modulosNaoContratados);
 
   return (
     <div className="space-y-3.5 font-sans">
@@ -68,7 +74,7 @@ export function MatrizPermissoesUsuario({
       {!somenteLeitura && (
         <div className="flex flex-wrap items-center gap-1.5 pb-1">
           {PRESETS_PERMISSOES.map((preset) => {
-            const ativo = moduloBateComPreset(permissoes, preset);
+            const ativo = moduloBateComPreset(permissoes, preset, modulosNaoContratados);
             return (
               <button
                 key={preset.id}

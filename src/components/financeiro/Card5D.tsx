@@ -84,9 +84,9 @@ export function Card5D({
       tabIndex={clicavel ? 0 : undefined}
       title={title}
       style={estiloTransform}
-      className={`relative hover:z-30 focus-within:z-30 rounded-2xl bg-white border border-slate-100/90 shadow-sm shadow-slate-200/60 hover:shadow-md hover:shadow-slate-200/80 transition-all duration-300 overflow-visible ${clicavel ? 'cursor-pointer hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-emerald-200/80' : ''} ${className}`}
+      className={`relative min-w-0 hover:z-30 focus-within:z-30 rounded-2xl bg-white border border-slate-100/90 shadow-sm shadow-slate-200/60 hover:shadow-md hover:shadow-slate-200/80 transition-all duration-300 overflow-visible ${clicavel ? 'cursor-pointer hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-emerald-200/80' : ''} ${className}`}
     >
-      <div className={`relative z-10 h-full ${innerClassName}`}>{children}</div>
+      <div className={`relative z-10 h-full min-w-0 ${innerClassName}`}>{children}</div>
     </div>
   );
 }

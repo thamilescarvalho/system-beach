@@ -994,11 +994,11 @@ export function AssinaturaPendente() {
           aria-modal="true"
           aria-labelledby="titulo-politica-cancelamento"
           onClick={() => setModalPoliticaAberto(false)}
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200"
+          className="fixed inset-0 z-70 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-full flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-200"
+            className="w-full max-w-xl max-h-[85dvh] overflow-hidden flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-200"
           >
             <div className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-slate-100">
               <div>

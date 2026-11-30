@@ -26,6 +26,7 @@ import {
 interface ModalContasFinanceirasProps {
   aberto: boolean;
   onFechar: () => void;
+  onSucesso?: (mensagem: string) => void;
   saldosPorConta: Map<string, ResumoSaldoConta>;
   contaSelecionadaId?: string | null;
   onSelecionarConta?: (contaId: string | null) => void;
@@ -57,6 +58,7 @@ export function IconeConta({ tipo, className = 'w-4 h-4' }: { tipo: string; clas
 export function ModalContasFinanceiras({
   aberto,
   onFechar,
+  onSucesso,
   saldosPorConta,
   contaSelecionadaId = null,
   onSelecionarConta,
@@ -171,8 +173,15 @@ export function ModalContasFinanceiras({
           padrao: definirComoPadrao
         });
       }
+      const nomeLimpo = nome.trim();
       setMostrandoForm(false);
       setEditandoId(null);
+      onSucesso?.(
+        editandoId
+          ? `Conta "${nomeLimpo}" atualizada com sucesso!`
+          : `Conta "${nomeLimpo}" criada com sucesso!`
+      );
+      onFechar();
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro ao salvar conta.');
     } finally {

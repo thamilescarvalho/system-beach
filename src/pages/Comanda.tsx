@@ -1112,7 +1112,7 @@ export function Comanda() {
       
       {/* TOAST DE NOTIFICAÇÃO */}
       {mensagemToast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 w-full max-w-md flex justify-center animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-none">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-100 px-4 w-full max-w-md flex justify-center animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-none">
           <div className="bg-slate-900/95 text-white px-5 py-3 rounded-full shadow-xl backdrop-blur-md border border-white/10 flex items-center gap-3 max-w-full">
             <span
               className={`w-2 h-2 rounded-full animate-pulse shrink-0 ${
@@ -1656,7 +1656,7 @@ export function Comanda() {
 
       {/* MODAL: OBSERVAÇÃO */}
       {itemEditandoObs && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
           <div className="absolute inset-0" onClick={() => setItemEditandoObs(null)}></div>
           <div className="bg-white rounded-3xl p-4 sm:p-6 w-full max-w-[92vw] sm:max-w-md md:max-w-lg max-h-[84dvh] overflow-y-auto shadow-2xl border border-slate-100 flex flex-col relative z-50 animate-in zoom-in-95 duration-200 font-sans">
             <h3 className="text-[15px] font-semibold text-slate-800 mb-1 tracking-tight">
@@ -1698,7 +1698,7 @@ export function Comanda() {
 
       {/* MODAL DE FECHAMENTO DE CONTA & PAGAMENTO (ESTILO FINTECH / IFOOD 5D) */}
       {etapaModal > 0 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
           <div className="absolute inset-0" onClick={() => setEtapaModal(0)} />
           <div className="relative z-50 w-full max-w-[92vw] sm:max-w-lg md:max-w-xl max-h-[86dvh] rounded-3xl bg-slate-50 border border-slate-200/90 ring-1 ring-white/80 shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200 font-sans">
             <div
@@ -2271,7 +2271,7 @@ export function Comanda() {
 
       {/* MODAL: TROCAR GUARDA-SOL / TRANSFERIR MESA */}
       {modalTransferirAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-5 bg-slate-900/40 backdrop-blur-md animate-in fade-in duration-200 select-none">
           <div
             className="absolute inset-0"
             onClick={() => !transferindoMesa && setModalTransferirAberto(false)}
@@ -2342,7 +2342,7 @@ export function Comanda() {
 
       {/* MODAL: LISTA E GERENCIAMENTO DE COMANDAS DA MESA (CENTRALIZADO E RESPONSIVO) */}
       {modalListaComandasAberto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 select-none">
           <div
             className="absolute inset-0"
             onClick={() => setModalListaComandasAberto(false)}

@@ -299,6 +299,24 @@ function calcularCiclosPlanoBase(
       (id) => Math.abs(valorMensalBanco - configSaaS.ciclos[id].valorMensalEquivalente) < 0.05
     );
 
+  const cicloPreferencialCliente = (empresa?.ciclo_cobranca as IdCicloCobranca | undefined) || 'mensal';
+  const valorReferenciaCicloGlobal =
+    configSaaS.ciclos[cicloPreferencialCliente]?.valorMensalEquivalente ?? valorMensalGlobal;
+
+  const isCortesiaOuIsento =
+    statusEmpresa === 'degustacao' ||
+    ((!isAindaNaoContratou || statusEmpresa === 'ativa') &&
+      valorMensalBanco !== null &&
+      valorMensalBanco === 0);
+
+  if (isCortesiaOuIsento) {
+    return {
+      listaCiclos: listaBase,
+      possuiValorPersonalizadoCliente: false,
+      valorMensalReferencia: 0
+    };
+  }
+
   const possuiValorPersonalizadoCliente =
     !isAindaNaoContratou &&
     statusEmpresa === 'ativa' &&
@@ -309,14 +327,22 @@ function calcularCiclosPlanoBase(
     Math.abs(valorMensalBanco - valorMensalGlobal) > 0.05;
 
   if (!possuiValorPersonalizadoCliente || !valorMensalBanco) {
+    const valorReferenciaFiel =
+      !isAindaNaoContratou &&
+      valorMensalBanco !== null &&
+      valorMensalBanco > 0 &&
+      !isDefaultLegadoBanco
+        ? valorMensalBanco
+        : !isAindaNaoContratou
+          ? valorReferenciaCicloGlobal
+          : valorMensalGlobal;
+
     return {
       listaCiclos: listaBase,
       possuiValorPersonalizadoCliente: false,
-      valorMensalReferencia: valorMensalGlobal
+      valorMensalReferencia: Number(valorReferenciaFiel.toFixed(2))
     };
   }
-
-  const cicloPreferencialCliente = (empresa?.ciclo_cobranca as IdCicloCobranca | undefined) || 'mensal';
 
   const listaPersonalizada = listaBase.map((ciclo) => {
     if (ciclo.id === cicloPreferencialCliente) {
@@ -360,6 +386,7 @@ export function calcularCiclosAssinaturaParaEmpresa(
 
   return {
     ...base,
+    valorMensalReferencia: Number((base.valorMensalReferencia + valorModulos).toFixed(2)),
     listaCiclos: base.listaCiclos.map((ciclo) => ({
       ...ciclo,
       valorMensalEquivalente: Number((ciclo.valorMensalEquivalente + valorModulos).toFixed(2)),
@@ -645,6 +672,7 @@ async function gerarPixViaProxyDireto(params: {
     status_assinatura?: string | null;
     data_vencimento?: string | null;
     valor_mensalidade?: number | null;
+    valor_modulos_mensal?: number | null;
     ciclo_cobranca?: string | null;
     documento?: string | null;
     email_contato?: string | null;
@@ -666,7 +694,7 @@ async function gerarPixViaProxyDireto(params: {
       if (perfil.empresa_id) {
         const { data: emp } = await supabase
           .from('empresas')
-          .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, ciclo_cobranca, documento, email_contato')
+          .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, valor_modulos_mensal, ciclo_cobranca, documento, email_contato')
           .eq('id', perfil.empresa_id)
           .maybeSingle();
         if (emp) {
@@ -892,7 +920,7 @@ export async function criarCheckoutMercadoPago(params: {
       if (perfil?.empresa_id) {
         const { data: emp } = await supabase
           .from('empresas')
-          .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, ciclo_cobranca')
+          .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, valor_modulos_mensal, ciclo_cobranca')
           .eq('id', perfil.empresa_id)
           .maybeSingle();
         if (emp) {

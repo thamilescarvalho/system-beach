@@ -172,12 +172,12 @@ export function AdminImpressora() {
     NOME_PADRAO_SISTEMA;
 
   return (
-    <div className="min-h-dvh bg-slate-50 font-sans pt-20 pb-28 md:pt-22 md:pb-12 md:pl-22 px-4 sm:px-6 relative select-none">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-50 font-sans pt-20 pb-28 md:pt-22 md:pb-12 md:pl-22 px-4 sm:px-6 relative select-none">
       <Header />
 
       {/* TOAST DE FEEDBACK */}
       {toast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-top-3 duration-200">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-100 pointer-events-none animate-in fade-in slide-in-from-top-3 duration-200">
           <div
             className={`px-4 py-2.5 rounded-2xl shadow-lg border flex items-center gap-2.5 text-xs font-medium ${
               toast.tipo === 'sucesso'

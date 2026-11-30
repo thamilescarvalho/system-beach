@@ -97,7 +97,7 @@ export function GraficoComparativoBarras({
   });
 
   return (
-    <div className="select-none">
+    <div className="w-full min-w-0 select-none">
       <div className="flex gap-2.5 items-stretch">
         {/* Eixo Y minimalista */}
         <div className="flex flex-col justify-between pb-6 pt-2 text-[10px] font-medium text-slate-400 tabular-nums w-8 text-right shrink-0">
@@ -221,18 +221,19 @@ export function GraficoComparativoBarras({
           </svg>
 
           {/* Rótulos do eixo X */}
-          <div className="flex items-center justify-between px-2 -mt-2">
+          <div className="flex items-center justify-between gap-1 px-2 -mt-2 min-w-0">
             {pontos.map((p, idx) => {
               const mostrar = idx % passoLabel === 0 || idx === pontos.length - 1;
+              if (!mostrar) return null;
               const ativo = idx === indiceDestaque;
               return (
                 <button
                   key={`${p.label}-${idx}`}
                   type="button"
                   onClick={() => setIndiceHover(idx)}
-                  className={`text-[10px] tabular-nums transition-colors cursor-pointer ${
+                  className={`text-[10px] tabular-nums transition-colors cursor-pointer shrink-0 ${
                     ativo ? 'font-semibold text-slate-600' : 'font-medium text-slate-400'
-                  } ${mostrar ? 'opacity-100' : 'opacity-0 sm:opacity-60'}`}
+                  }`}
                 >
                   {p.label}
                 </button>

@@ -335,22 +335,12 @@ export function AdminAssinaturaRenovar() {
   };
 
   return (
-    <div className="min-h-dvh bg-slate-50/50 font-sans flex flex-col relative antialiased text-slate-800 md:pl-18">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-50/50 font-sans flex flex-col relative antialiased text-slate-800 md:pl-18">
       <Header />
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 md:px-8 lg:px-10 pt-22 pb-28 md:pt-24 md:pb-14">
-        {/* Cabeçalho da Página */}
-        <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight">
-              Renovar Assinatura
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Escolha o ciclo, pague via PIX instantâneo ou consulte suas faturas
-            </p>
-          </div>
-
-          <span className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-medium bg-yellow-50 border border-yellow-200/80 text-yellow-800 shadow-2xs shrink-0">
+        <div className="mb-5 flex justify-start sm:justify-end">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-medium bg-yellow-50 border border-yellow-200/80 text-yellow-800 shadow-2xs shrink-0">
             <LucideIcons.Sparkles size={14} className="text-yellow-600" />
             <span>PIX sem taxa • Liberação imediata</span>
           </span>
@@ -761,7 +751,7 @@ export function AdminAssinaturaRenovar() {
       {/* MODAL DE RECIBO / DOCUMENTO AUXILIAR DE FATURA SAAS */}
       {faturaReciboSelecionada && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-5 animate-in fade-in duration-150"
+          className="fixed inset-0 z-70 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-5 animate-in fade-in duration-150"
           onClick={() => setFaturaReciboSelecionada(null)}
         >
           <div

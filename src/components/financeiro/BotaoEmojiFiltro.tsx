@@ -111,7 +111,7 @@ export function MenuFiltroMetricaDropdown({
     alinhamento === 'esquerda'
       ? 'left-0'
       : alinhamento === 'responsivo'
-        ? 'left-1/2 -translate-x-1/2 sm:left-auto sm:right-0 sm:translate-x-0'
+        ? 'left-0 sm:left-auto sm:right-0'
         : alinhamento === 'card-esquerda'
           ? '-right-28 sm:right-0'
           : 'right-0';
@@ -163,7 +163,7 @@ export function MenuFiltroMetricaDropdown({
         <div
           role="dialog"
           aria-label="Filtrar métricas"
-          className={`absolute ${classePosicaoMenu} top-full mt-1.5 w-56 sm:w-60 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100 font-sans`}
+          className={`absolute ${classePosicaoMenu} top-full mt-1.5 w-56 sm:w-60 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100 font-sans`}
         >
           {/* Cabeçalho do Dropdown */}
           <div className="px-3 pt-2.5 pb-2 border-b border-slate-100">
@@ -387,7 +387,7 @@ export function MenuContaDropdown({
         <div
           role="listbox"
           aria-label="Selecionar conta financeira"
-          className="absolute left-0 top-full mt-1.5 w-56 sm:w-60 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100 font-sans"
+          className="absolute left-0 top-full mt-1.5 w-56 sm:w-60 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100 font-sans"
         >
           <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-800">Conta de análise</span>
@@ -502,7 +502,7 @@ export function MenuSimplesDropdown<T extends string>({
         <div
           role="listbox"
           aria-label={tituloMenu}
-          className="absolute right-0 top-full mt-1.5 w-52 sm:w-56 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100 font-sans"
+          className="absolute right-0 top-full mt-1.5 w-52 sm:w-56 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100 font-sans"
         >
           <div className="px-3 py-2 border-b border-slate-100">
             <span className="text-xs font-semibold text-slate-800">{tituloMenu}</span>

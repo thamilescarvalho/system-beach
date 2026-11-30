@@ -362,13 +362,13 @@ export function AdminFinanceiroMetricas() {
   }, [resumoVendas]);
 
   return (
-    <div className="min-h-dvh bg-[#e0e3ea] text-slate-800 font-sans antialiased md:pl-18">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-[#e0e3ea] text-slate-800 font-sans antialiased md:pl-18">
       <Header />
 
       <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 md:px-8 pt-22 sm:pt-24 md:pt-24 pb-28 md:pb-12 space-y-3.5 sm:space-y-5">
         {/* BARRA SUPERIOR */}
         <section className="relative z-20 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 sm:gap-2 flex-nowrap w-full min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap w-full min-w-0">
             <MenuContaDropdown
               contas={contasFinanceiras}
               contaSelecionadaId={contaFiltroId}
@@ -754,15 +754,15 @@ export function AdminFinanceiroMetricas() {
                 Nenhum registro encontrado para este período.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-w-full">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-400">
-                      <th className="pb-2.5 pr-3">#</th>
-                      <th className="pb-2.5 px-3">Descrição</th>
-                      <th className="pb-2.5 px-3 hidden sm:table-cell">Detalhe</th>
-                      <th className="pb-2.5 px-3 text-right">Valor</th>
-                      <th className="pb-2.5 pl-3 text-right">Participação</th>
+                      <th className="pb-2.5 pr-2 sm:pr-3">#</th>
+                      <th className="pb-2.5 px-2 sm:px-3">Descrição</th>
+                      <th className="pb-2.5 px-2 sm:px-3 hidden sm:table-cell">Detalhe</th>
+                      <th className="pb-2.5 px-2 sm:px-3 text-right">Valor</th>
+                      <th className="pb-2.5 pl-2 sm:pl-3 text-right">Participação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100/80 text-xs">
@@ -776,24 +776,24 @@ export function AdminFinanceiroMetricas() {
 
                       return (
                         <tr key={`${item.nome}-${idx}`} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3 pr-3 font-medium text-slate-400 tabular-nums">
+                          <td className="py-3 pr-2 sm:pr-3 font-medium text-slate-400 tabular-nums">
                             #{String(idx + 1).padStart(2, '0')}
                           </td>
-                          <td className="py-3 px-3 font-medium text-slate-600 max-w-44 truncate">
-                            <div>{item.nome}</div>
+                          <td className="py-3 px-2 sm:px-3 font-medium text-slate-600 max-w-32 sm:max-w-44 truncate">
+                            <div className="truncate">{item.nome}</div>
                             <div className="text-[10px] text-slate-400 sm:hidden truncate">
                               {item.subtitulo}
                             </div>
                           </td>
-                          <td className="py-3 px-3 text-slate-400 truncate max-w-44 hidden sm:table-cell">
+                          <td className="py-3 px-2 sm:px-3 text-slate-400 truncate max-w-44 hidden sm:table-cell">
                             {item.subtitulo}
                           </td>
-                          <td className="py-3 px-3 text-right font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-2 sm:px-3 text-right font-medium text-slate-500 tabular-nums whitespace-nowrap">
                             <MoedaSutil valor={item.valor} ocultar={ocultarValores} />
                           </td>
-                          <td className="py-3 pl-3 text-right whitespace-nowrap">
+                          <td className="py-3 pl-2 sm:pl-3 text-right whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${corBadge}`}
+                              className={`inline-flex items-center px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${corBadge}`}
                             >
                               {item.participacaoPct.toFixed(1).replace('.', ',')}%
                             </span>

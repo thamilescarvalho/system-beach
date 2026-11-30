@@ -223,6 +223,51 @@ html {
   will-change: transform;
 }
 
+/* ==============================================================================
+   SINCRONIZAÇÃO 5D (GUARDA-SOL ⇄ COCO VERDE COM CANUDO — SLATE MONOCROMÁTICO)
+   ============================================================================== */
+@keyframes sync-giro-5d {
+  0% {
+    opacity: 0;
+    transform: perspective(420px) rotateY(-90deg) rotateX(10deg) scale(0.82);
+  }
+  18% {
+    opacity: 1;
+    transform: perspective(420px) rotateY(-12deg) rotateX(6deg) scale(1.03);
+  }
+  50% {
+    opacity: 1;
+    transform: perspective(420px) rotateY(14deg) rotateX(-6deg) scale(1.07);
+  }
+  82% {
+    opacity: 1;
+    transform: perspective(420px) rotateY(32deg) rotateX(4deg) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(420px) rotateY(90deg) rotateX(-8deg) scale(0.82);
+  }
+}
+
+@keyframes sync-anel-5d {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-sync-giro-5d {
+  animation: sync-giro-5d 1.15s ease-in-out forwards;
+  will-change: transform, opacity;
+}
+
+.animate-sync-anel-5d {
+  animation: sync-anel-5d 4s linear infinite;
+  will-change: transform;
+}
+
 /* Respeito nativo a preferência de movimento reduzido (Acessibilidade WCAG) */
 @media (prefers-reduced-motion: reduce) {
   .dock-motion,

@@ -141,7 +141,7 @@ export function Home() {
       <div className="flex-1 w-full pt-22 pb-8 md:pt-24 md:pl-18 relative z-10">
         <main className="w-full max-w-6xl mx-auto px-4 sm:px-6 md:px-8 lg:px-10">
           {/* CARD DE BOAS-VINDAS  */}
-          <section className="w-full max-w-4xl mx-auto bg-white border border-slate-200/90 rounded-4xl p-3 sm:p-5 mb-6 shadow-xs">
+          <section className="w-full max-w-4xl mx-auto bg-white/90 border border-slate-200/90 rounded-4xl p-2.5 sm:p-5 mb-6 shadow-xs">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="relative shrink-0">
@@ -152,20 +152,13 @@ export function Home() {
                     emojiClassName="text-xl"
                     fallbackEmoji="👋"
                   />
-                  <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-500 border-2 border-white" />
+                  <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-400 border-2 border-white" />
                 </div>
 
                 <div className="min-w-0">
-                  <h1 className="text-base uppercase sm:text-lg font-medium text-slate-600 tracking-tight truncate">
+                  <h1 className="text-base sm:text-lg font-medium text-slate-600 tracking-wide truncate">
                     Olá, {primeiroNome}!
                   </h1>
-                  <p className="text-xs text-slate-400 truncate">
-                    {mesasOcupadas.length === 0
-                      ? 'Todas as mesas estão livres agora'
-                      : mesasOcupadas.length === 1
-                        ? '1 em atendimento'
-                        : `${mesasOcupadas.length} em atendimento`}
-                  </p>
                 </div>
               </div>
 
@@ -173,16 +166,15 @@ export function Home() {
                 <button
                   type="button"
                   onClick={() => navigate('/mesas')}
-                  className="h-7 px-3 rounded-full bg-yellow-600 uppercase hover:bg-yellow-800 tracking-wider text-xs font-medium text-white shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="h-8 px-3 rounded-4xl bg-yellow-500 uppercase hover:bg-yellow-800 tracking-wider text-xs font-medium text-white shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
-                  <LucideIcons.Umbrella size={14} strokeWidth={2} className="text-amber-100" />
-                  <span>Mesas</span>
+                  <LucideIcons.Umbrella size={14} strokeWidth={3} className="text-white" />
                 </button>
               ) : podeCozinha ? (
                 <button
                   type="button"
                   onClick={() => navigate('/cozinha')}
-                  className="h-7 px-3 rounded-full bg-emerald-700 uppercase hover:bg-emerald-800 tracking-wider text-xs font-medium text-white shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="h-8 px-4 rounded-4xl bg-emerald-700 uppercase hover:bg-emerald-800 tracking-wider text-xs font-medium text-white shadow-xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <LucideIcons.UtensilsCrossed size={14} strokeWidth={2} className="text-emerald-100" />
                   <span>Bar/Cozinha</span>

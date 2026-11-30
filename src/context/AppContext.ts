@@ -24,6 +24,8 @@ export interface EmpresaSaaS {
   modulos_ativos?: string[];
   /** Soma mensal dos módulos adicionais ativos (somada ao plano base nas cobranças). */
   valor_modulos_mensal?: number;
+  /** True quando o cliente agendou cancelamento da renovação automática ao fim da vigência. */
+  cancelar_assinatura_ao_vencer?: boolean;
 }
 
 /** Nome padrão da plataforma, exibido quando o estabelecimento não personalizou sua identidade. */

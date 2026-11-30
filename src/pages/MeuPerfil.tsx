@@ -480,7 +480,7 @@ export function MeuPerfil() {
     : nome.trim() || garcomLogado.nome;
 
   return (
-    <div className="min-h-dvh bg-white font-sans flex flex-col relative antialiased text-slate-800 md:pl-18">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-white font-sans flex flex-col relative antialiased text-slate-800 md:pl-18">
       <Header />
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 md:px-8 pt-20 pb-28 md:pt-24 md:pb-12">

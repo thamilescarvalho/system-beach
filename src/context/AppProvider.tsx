@@ -428,13 +428,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const isSuperAdminRef = useRef<boolean>(false);
   const podeCarregarEstoqueRef = useRef<boolean>(false);
   const podeCarregarFinanceiroRef = useRef<boolean>(false);
+  const moduloFinanceiroContratadoRef = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     const isAdmin = garcomLogado?.cargo === 'admin' || garcomLogado?.cargo === 'super_admin';
     isAdminRef.current = isAdmin;
     isSuperAdminRef.current = garcomLogado?.cargo === 'super_admin';
     podeCarregarEstoqueRef.current = isAdmin || temPermissaoModulo(garcomLogado, 'estoque');
     podeCarregarFinanceiroRef.current = isAdmin || temPermissaoModulo(garcomLogado, 'financeiro');
-  }, [garcomLogado]);
+    moduloFinanceiroContratadoRef.current =
+      garcomLogado?.cargo === 'super_admin'
+        ? true
+        : dadosEmpresa !== undefined
+          ? Boolean(dadosEmpresa?.modulos_ativos?.includes('financeiro'))
+          : undefined;
+  }, [garcomLogado, dadosEmpresa]);
 
   const realtimeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isRecuperacaoInicial =
@@ -608,7 +615,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         modulos_ativos: Array.isArray(rawEmpresa.modulos_ativos)
           ? rawEmpresa.modulos_ativos.filter((m): m is string => typeof m === 'string')
           : [],
-        valor_modulos_mensal: Math.max(0, Number(rawEmpresa.valor_modulos_mensal ?? 0) || 0)
+        valor_modulos_mensal: Math.max(0, Number(rawEmpresa.valor_modulos_mensal ?? 0) || 0),
+        cancelar_assinatura_ao_vencer: Boolean(rawEmpresa.cancelar_assinatura_ao_vencer)
       };
     },
     []
@@ -878,7 +886,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     try {
       const carregarEstoque = isAdminRef.current || podeCarregarEstoqueRef.current;
-      const carregarFinanceiro = isAdminRef.current || podeCarregarFinanceiroRef.current;
+      const permissaoFinanceiro = isAdminRef.current || podeCarregarFinanceiroRef.current;
+      const carregarFinanceiro =
+        permissaoFinanceiro && (isSuperAdminRef.current || moduloFinanceiroContratadoRef.current === true);
       const carregarTabelasAdmin = carregarEstoque || carregarFinanceiro;
       const respostaVazia = Promise.resolve({ data: null, error: null });
 
@@ -969,36 +979,64 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })));
       }
 
-      if (resContas.data) {
-        const contasMapeadas = (resContas.data as DBContaFinanceira[]).map(mapearContaFinanceiraDB);
-        const modulosEmpresa = (resEmpresa.data as { modulos_ativos?: unknown } | null)?.modulos_ativos;
-        const financeiroContratado = Array.isArray(modulosEmpresa) && modulosEmpresa.includes('financeiro');
-        if (contasMapeadas.length === 0 && isAdminRef.current && financeiroContratado) {
-          const { data: contasProvisionadas, error: errProv } = await supabase.rpc('garantir_contas_financeiras_padrao', {
-            p_empresa_id: eid
-          });
-          if (!errProv && Array.isArray(contasProvisionadas)) {
-            setContasFinanceiras((contasProvisionadas as DBContaFinanceira[]).map(mapearContaFinanceiraDB));
-          } else {
-            setContasFinanceiras([]);
-          }
-        } else {
-          setContasFinanceiras(contasMapeadas);
-        }
-      }
+      const empresaNormalizada = resEmpresa.data
+        ? normalizarRegistroEmpresa(resEmpresa.data as Record<string, unknown>)
+        : null;
+      const financeiroAtivoAgora =
+        isSuperAdminRef.current ||
+        (empresaNormalizada
+          ? Boolean(empresaNormalizada.modulos_ativos?.includes('financeiro'))
+          : moduloFinanceiroContratadoRef.current === true);
 
-      if (resMovCaixa.data) {
-        setMovimentacoesCaixa((resMovCaixa.data as DBMovimentacaoCaixa[]).map(mapearMovimentacaoCaixaDB));
-      }
-
-      if (resNotas.data) {
-        setNotasCompraEstoque((resNotas.data as DBNotaCompraEstoque[]).map(mapearNotaCompraDB));
-      }
-
-      if (resEmpresa.data) {
-        setDadosEmpresa(normalizarRegistroEmpresa(resEmpresa.data as Record<string, unknown>));
+      if (resEmpresa.data && empresaNormalizada) {
+        setDadosEmpresa(empresaNormalizada);
       } else if (!silencioso && !resEmpresa.error) {
         setDadosEmpresa(null);
+      }
+
+      if (!financeiroAtivoAgora) {
+        setContasFinanceiras([]);
+        setMovimentacoesCaixa([]);
+        setNotasCompraEstoque([]);
+      } else if (permissaoFinanceiro) {
+        let contasDados = resContas.data as DBContaFinanceira[] | null;
+        let movCaixaDados = resMovCaixa.data as DBMovimentacaoCaixa[] | null;
+        let notasDados = resNotas.data as DBNotaCompraEstoque[] | null;
+
+        if (!carregarFinanceiro) {
+          const [resContasPos, resMovPos, resNotasPos] = await Promise.all([
+            supabase.from('contas_financeiras').select('*').eq('empresa_id', eid).is('deletado_em', null).order('padrao', { ascending: false }).order('created_at', { ascending: true }),
+            supabase.from('movimentacoes_caixa').select('*').eq('empresa_id', eid).is('deletado_em', null).order('data_movimentacao', { ascending: false }).limit(500),
+            supabase.from('notas_compra_estoque').select('*, itens_nota_compra(*)').eq('empresa_id', eid).order('data_compra', { ascending: false }).order('created_at', { ascending: false }).limit(200)
+          ]);
+          contasDados = resContasPos.data as DBContaFinanceira[] | null;
+          movCaixaDados = resMovPos.data as DBMovimentacaoCaixa[] | null;
+          notasDados = resNotasPos.data as DBNotaCompraEstoque[] | null;
+        }
+
+        if (contasDados) {
+          const contasMapeadas = contasDados.map(mapearContaFinanceiraDB);
+          if (contasMapeadas.length === 0) {
+            const { data: contasProvisionadas, error: errProv } = await supabase.rpc('garantir_contas_financeiras_padrao', {
+              p_empresa_id: eid
+            });
+            if (!errProv && Array.isArray(contasProvisionadas)) {
+              setContasFinanceiras((contasProvisionadas as DBContaFinanceira[]).map(mapearContaFinanceiraDB));
+            } else {
+              setContasFinanceiras([]);
+            }
+          } else {
+            setContasFinanceiras(contasMapeadas);
+          }
+        }
+
+        if (movCaixaDados) {
+          setMovimentacoesCaixa(movCaixaDados.map(mapearMovimentacaoCaixaDB));
+        }
+
+        if (notasDados) {
+          setNotasCompraEstoque(notasDados.map(mapearNotaCompraDB));
+        }
       }
     } catch (err) {
       console.error('Erro ao carregar dados do Supabase:', err);
@@ -1053,12 +1091,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const { data } = await supabase.from('historico_estoque').select('*').eq('empresa_id', eid).order('data', { ascending: false }).limit(300);
         if (data) setHistoricoEstoque((data as DBHistorico[]).map(mapearHistoricoDB));
       } else if (tabela === 'contas_financeiras') {
+        if (!isSuperAdminRef.current && moduloFinanceiroContratadoRef.current !== true) return;
         const { data } = await supabase.from('contas_financeiras').select('*').eq('empresa_id', eid).is('deletado_em', null).order('padrao', { ascending: false }).order('created_at', { ascending: true });
         if (data) setContasFinanceiras((data as DBContaFinanceira[]).map(mapearContaFinanceiraDB));
       } else if (tabela === 'movimentacoes_caixa') {
+        if (!isSuperAdminRef.current && moduloFinanceiroContratadoRef.current !== true) return;
         const { data } = await supabase.from('movimentacoes_caixa').select('*').eq('empresa_id', eid).is('deletado_em', null).order('data_movimentacao', { ascending: false }).limit(500);
         if (data) setMovimentacoesCaixa((data as DBMovimentacaoCaixa[]).map(mapearMovimentacaoCaixaDB));
       } else if (tabela === 'notas_compra_estoque') {
+        if (!isSuperAdminRef.current && moduloFinanceiroContratadoRef.current !== true) return;
         const { data } = await supabase.from('notas_compra_estoque').select('*, itens_nota_compra(*)').eq('empresa_id', eid).order('data_compra', { ascending: false }).order('created_at', { ascending: false }).limit(200);
         if (data) setNotasCompraEstoque((data as DBNotaCompraEstoque[]).map(mapearNotaCompraDB));
       } else if (tabela === 'empresas') {
@@ -1079,7 +1120,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
             if (resContas.data) {
               const contasMapeadas = (resContas.data as DBContaFinanceira[]).map(mapearContaFinanceiraDB);
-              if (contasMapeadas.length === 0 && isAdminRef.current) {
+              if (contasMapeadas.length === 0) {
                 const { data: contasProvisionadas, error: errProv } = await supabase.rpc('garantir_contas_financeiras_padrao', {
                   p_empresa_id: eid
                 });

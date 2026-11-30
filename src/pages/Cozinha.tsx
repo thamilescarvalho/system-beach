@@ -463,7 +463,7 @@ export function Cozinha() {
   );
 
   return (
-    <div className="min-h-dvh bg-slate-100 font-sans text-slate-800 antialiased selection:bg-emerald-600 selection:text-white">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-100 font-sans text-slate-800 antialiased selection:bg-emerald-600 selection:text-white">
       <Header />
 
       <div className="pt-20 md:pt-24 pb-28 md:pb-16 md:pl-20 w-full">
@@ -1043,7 +1043,7 @@ export function Cozinha() {
           aria-modal="true"
           aria-labelledby="titulo-resumo-producao"
           onClick={() => setResumoAberto(false)}
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200 font-sans"
+          className="fixed inset-0 z-70 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200 font-sans"
         >
           <div
             onClick={(e) => e.stopPropagation()}
