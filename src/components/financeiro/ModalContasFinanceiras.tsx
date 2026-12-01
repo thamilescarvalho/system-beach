@@ -499,8 +499,7 @@ export function ModalContasFinanceiras({
                 autoFocus
                 value={nome}
                 onChange={(e) => setNome(e.target.value)}
-                placeholder="Ex: Mercado Pago, Banco Inter, Gaveta..."
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
+                className="w-full h-10 px-3.5 rounded-4xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
               />
             </div>
 
@@ -514,7 +513,7 @@ export function ModalContasFinanceiras({
                       key={t.id}
                       type="button"
                       onClick={() => setTipo(t.id)}
-                      className={`h-9 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-medium transition-all cursor-pointer ${
+                      className={`h-9 px-2.5 rounded-4xl border flex items-center justify-center gap-1.5 text-xs font-medium transition-all cursor-pointer ${
                         selecionado
                           ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
                           : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
@@ -543,14 +542,14 @@ export function ModalContasFinanceiras({
                     value={saldoTexto}
                     onChange={(e) => handleSaldoChange(e.target.value)}
                     placeholder="0,00"
-                    className="w-full h-10 pl-8 pr-3 rounded-xl border border-slate-200 text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                    className="w-full h-10 pl-8 pr-3 rounded-4xl border border-slate-200 text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
                   />
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Cor</label>
-                <div className="h-10 px-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                <div className="h-10 px-3 rounded-4xl border border-slate-200 flex items-center justify-between gap-2">
                   {CORES_CONTA.map((c) => (
                     <button
                       key={c.id}

@@ -12,6 +12,7 @@ import { obterUrlBaseSistema } from '../utils/configuracoesSaaS';
 import {
   CATALOGO_PERMISSOES,
   MODULOS_ADICIONAIS,
+  TODAS_PERMISSOES_TRUE,
   contarPermissoesAtivas,
   normalizarPermissoesUsuario,
   obterPermissoesPadraoPorCargo,
@@ -281,19 +282,23 @@ export function AdminUsuarios() {
     }
   };
 
-  const persistirPermissoesPosCriacao = async (userId: string, empresaId: string) => {
+  const persistirPermissoesPosCriacao = async (
+    userId: string,
+    empresaId: string,
+    permissoesFinais: PermissoesUsuario
+  ) => {
     try {
       const chave = `tsystem_permissoes_usuarios_${empresaId}`;
       const raw = localStorage.getItem(chave);
       const mapa = raw ? (JSON.parse(raw) as Record<string, PermissoesUsuario>) : {};
-      mapa[userId] = permissoes;
+      mapa[userId] = permissoesFinais;
       localStorage.setItem(chave, JSON.stringify(mapa));
     } catch {
       // Ignora erro de armazenamento local
     }
     await supabase
       .from('usuarios')
-      .update({ permissoes })
+      .update({ permissoes: permissoesFinais })
       .eq('id', userId)
       .eq('empresa_id', empresaId)
       .then(() => null, () => null);
@@ -325,6 +330,8 @@ export function AdminUsuarios() {
         throw new Error('Identificador do estabelecimento não encontrado na sessão.');
       }
 
+      const permissoesFinais = filtrarPermissoesContratadas(permissoes);
+
       const payloadRpcBase = {
         p_email: emailLimpo,
         p_senha: senha,
@@ -337,7 +344,7 @@ export function AdminUsuarios() {
       // 1. Tenta a RPC atômica no PostgreSQL com p_permissoes (e fallback sem p_permissoes se migration pendente)
       let { data: rpcData, error: rpcError } = await supabase.rpc(
         'admin_criar_usuario_estabelecimento',
-        { ...payloadRpcBase, p_permissoes: permissoes }
+        { ...payloadRpcBase, p_permissoes: permissoesFinais }
       );
 
       if (
@@ -353,7 +360,7 @@ export function AdminUsuarios() {
 
       if (!rpcError && rpcData && typeof rpcData === 'object' && 'user_id' in rpcData) {
         const createdId = String((rpcData as { user_id: string }).user_id);
-        await persistirPermissoesPosCriacao(createdId, empresaAlvoId);
+        await persistirPermissoesPosCriacao(createdId, empresaAlvoId, permissoesFinais);
         await contexto.carregarDados(true);
         mostrarToast(`Usuário ${nome.trim()} criado com sucesso!`, 'sucesso');
         limparFormulario();
@@ -370,7 +377,7 @@ export function AdminUsuarios() {
           cargo,
           avatar,
           empresaId: empresaAlvoId,
-          permissoes
+          permissoes: permissoesFinais
         }
       });
 
@@ -384,7 +391,7 @@ export function AdminUsuarios() {
           avatar,
           status: 'ativo',
           empresaId: empresaAlvoId,
-          permissoes
+          permissoes: permissoesFinais
         });
         mostrarToast(`Usuário ${nome.trim()} criado com sucesso!`, 'sucesso');
         limparFormulario();
@@ -446,11 +453,12 @@ export function AdminUsuarios() {
     try {
       const emailFinal = email.trim().toLowerCase();
       const ehSuperAdminAlvo = usuarioEditando.cargo === 'super_admin';
+      const permissoesContratadas = filtrarPermissoesContratadas(permissoes);
       const permissoesFinais: PermissoesUsuario | undefined = ehSuperAdminAlvo
         ? undefined
         : usuarioEditando.id === garcomLogado?.id
-          ? { ...permissoes, equipe: true }
-          : permissoes;
+          ? { ...permissoesContratadas, equipe: true }
+          : permissoesContratadas;
 
       await contexto.editarUsuario(usuarioEditando.id, {
         nome: nome.trim(),
@@ -563,7 +571,6 @@ export function AdminUsuarios() {
     (m) => !modulosNaoContratados.has(m.id)
   );
   const totalModulosCatalogo = modulosDisponiveisEmpresa.length;
-  const modulosAtivosFormulario = modulosDisponiveisEmpresa.filter((m) => permissoes[m.id]);
   const qtdAtivasFormulario = contarPermissoesAtivas(permissoes, modulosNaoContratados);
 
   const permissoesNoModal = usuarioPermissoesDireta ? permissoesDiretas : permissoes;
@@ -620,7 +627,7 @@ export function AdminUsuarios() {
                 <LucideIcons.UserPlus size={20} strokeWidth={1.5} />
               </div>
               <div className="min-w-0">
-                <h2 className="text-[14px] font-medium text-slate-900 uppercase tracking-wider truncate">
+                <h2 className="text-sm font-medium text-slate-900 uppercase tracking-wider truncate">
                   Criar Usuário
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5 truncate">
@@ -630,10 +637,10 @@ export function AdminUsuarios() {
             </div>
 
             <form onSubmit={handleCriarUsuario} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-center">
+              <div className="flex flex-col sm:flex-row sm:items-end gap-4">
                 {/* Avatar Selector */}
                 <div>
-                  <label className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                  <label className="text-xs font-medium text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
                     Avatar
                   </label>
                   <SeletorAvatarDropdown
@@ -644,8 +651,8 @@ export function AdminUsuarios() {
                 </div>
 
                 {/* Criar Usuário */}
-                <div>
-                  <label className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
+                <div className="flex-1 min-w-0">
+                  <label className="text-xs font-medium text-slate-500 uppercase tracking-wider block mb-1.5 pl-1">
                     Usuário
                   </label>
                   <div className="relative">
@@ -724,7 +731,7 @@ export function AdminUsuarios() {
                   <button
                     type="button"
                     onClick={() => handleAlterarCargo('garcom')}
-                    className={`h-9 rounded-4xl text-[11px] font-medium uppercase tracking-wider transition-all cursor-pointer ${
+                    className={`h-9 rounded-4xl text-xs font-medium uppercase tracking-wider transition-all cursor-pointer ${
                       cargo === 'garcom'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
@@ -735,7 +742,7 @@ export function AdminUsuarios() {
                   <button
                     type="button"
                     onClick={() => handleAlterarCargo('admin')}
-                    className={`h-9 rounded-4xl text-[11px] font-medium uppercase tracking-wider transition-all cursor-pointer ${
+                    className={`h-9 rounded-4xl text-xs font-medium uppercase tracking-wider transition-all cursor-pointer ${
                       cargo === 'admin'
                         ? 'bg-emerald-700 text-white shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
@@ -751,18 +758,18 @@ export function AdminUsuarios() {
                 <button
                   type="button"
                   onClick={abrirModalPermissoesFormulario}
-                  className="group w-full p-2 rounded-4xl bg-slate-50/80 hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-300 transition-all duration-200 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99]"
+                  className="group w-full p-2 rounded-4xl bg-slate-50/80 hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-300 transition-all duration-200 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-95"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-4xl bg-white border border-slate-200/90 group-hover:border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0 shadow-2xs transition-transform duration-200 group-hover:scale-105">
+                    <div className="w-9 h-9 rounded-4xl bg-white border border-slate-200/90 group-hover:border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0 shadow-xs transition-transform duration-200 group-hover:scale-105">
                       <LucideIcons.ShieldCheck size={17} strokeWidth={1.5} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[11px] font-medium text-slate-900 uppercase tracking-wider">
+                        <span className="text-xs font-medium text-slate-900 uppercase tracking-wider">
                           Permissões
                         </span>
-                        <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/90 text-[10px] font-semibold text-slate-600 tabular-nums">
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/90 text-xs font-semibold text-slate-600 tabular-nums">
                           {qtdAtivasFormulario === totalModulosCatalogo
                             ? 'Acesso Total'
                             : `${qtdAtivasFormulario} de ${totalModulosCatalogo}`}
@@ -771,7 +778,7 @@ export function AdminUsuarios() {
                     </div>
                   </div>
 
-                  <span className="h-8 px-3 rounded-full bg-white border border-slate-200/90 group-hover:border-emerald-300 group-hover:bg-emerald-700 group-hover:text-white text-slate-600 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all duration-200 shrink-0 shadow-2xs">
+                  <span className="h-8 px-3 rounded-full bg-white border border-slate-200/90 group-hover:border-emerald-300 group-hover:bg-emerald-700 group-hover:text-white text-slate-600 text-xs font-semibold inline-flex items-center gap-1.5 transition-all duration-200 shrink-0 shadow-xs">
                     <LucideIcons.SlidersHorizontal size={12} />
                     <span>Definir</span>
                   </span>
@@ -802,9 +809,8 @@ export function AdminUsuarios() {
               <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
                 Membros da Equipe
               </h2>
-              <span className="text-xs font-semibold bg-white border border-slate-200 text-slate-600 px-3 py-1 rounded-full uppercase tracking-wider shadow-2xs">
-                {contexto.usuarios.length}{' '}
-                {contexto.usuarios.length === 1 }
+              <span className="text-xs font-semibold bg-white border border-slate-200 text-slate-600 px-3 py-1 rounded-full tabular-nums shadow-xs">
+                {contexto.usuarios.length}
               </span>
             </div>
 
@@ -829,7 +835,7 @@ export function AdminUsuarios() {
                     <button
                       type="button"
                       onClick={() => abrirModalEditar(u)}
-                      className="group w-full flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-transform"
+                      className="group w-full flex items-center justify-between gap-3 text-left cursor-pointer active:scale-95 transition-transform"
                     >
                       <div className="flex items-center gap-3 min-w-0 relative">
                         {isBloqueado && (
@@ -858,7 +864,7 @@ export function AdminUsuarios() {
                           </p>
                           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                             <span
-                              className={`w-max text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                              className={`w-max text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
                                 isBloqueado
                                   ? 'bg-rose-50 text-rose-700 border-rose-200'
                                   : u.cargo === 'super_admin' || u.cargo === 'admin'
@@ -883,44 +889,34 @@ export function AdminUsuarios() {
                       </div>
                     </button>
 
-                    {/* Modal de Permissões */}
+                    {/* Rodapé compacto com resumo numérico e acesso ao modal */}
                     <button
                       type="button"
                       onClick={() => abrirModalPermissoesDireta(u)}
                       className="group/perm pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 w-full text-left cursor-pointer"
                     >
-                      <div className="flex flex-wrap items-center gap-1 min-w-0">
-                        {acessoTotal ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[10px] font-semibold">
-                            <LucideIcons.ShieldCheck size={10} />
-                            <span>Acesso completo</span>
+                      {u.cargo === 'super_admin' || acessoTotal ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                          <LucideIcons.ShieldCheck size={14} className="shrink-0" />
+                          <span>Acesso completo</span>
+                        </span>
+                      ) : modulosAtivos.length === 0 ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600">
+                          <LucideIcons.Ban size={13} className="shrink-0" />
+                          <span>Sem permissões</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 tabular-nums">
+                          <LucideIcons.ShieldCheck size={14} className="text-slate-400 shrink-0" />
+                          <span>
+                            {modulosAtivos.length} de {modulosDisponiveisUsuario.length} ativas
                           </span>
-                        ) : modulosAtivos.length === 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200/70 text-[10px] font-medium">
-                            Sem permissões
-                          </span>
-                        ) : (
-                          <>
-                            {modulosAtivos.slice(0, 3).map((m) => (
-                              <span
-                                key={m.id}
-                                className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-medium"
-                              >
-                                {m.tituloCurto}
-                              </span>
-                            ))}
-                            {modulosAtivos.length > 3 && (
-                              <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 text-[10px] font-semibold">
-                                +{modulosAtivos.length - 3}
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </div>
+                        </span>
+                      )}
 
-                      <span className="text-[10px] font-semibold text-slate-400 group-hover/perm:text-emerald-700 inline-flex items-center gap-1 shrink-0 transition-colors">
+                      <span className="px-2.5 py-1 rounded-full bg-slate-50 group-hover/perm:bg-emerald-50 border border-slate-200 group-hover/perm:border-emerald-200 text-xs font-semibold text-slate-700 group-hover/perm:text-emerald-700 inline-flex items-center gap-1 transition-colors shrink-0">
                         <span>Permissões</span>
-                        <LucideIcons.ChevronRight size={12} />
+                        <LucideIcons.ChevronRight size={13} />
                       </span>
                     </button>
                   </div>
@@ -936,7 +932,7 @@ export function AdminUsuarios() {
         <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
           <div className="absolute inset-0" onClick={() => !loading && limparFormulario()} />
 
-          <div className="bg-white rounded-4xl w-full max-w-[92vw] sm:max-w-lg md:max-w-xl shadow-2xl border border-slate-200 relative animate-in zoom-in-95 duration-200 max-h-[85dvh] flex flex-col overflow-hidden">
+          <div className="bg-white rounded-4xl w-full max-w-lg md:max-w-xl shadow-2xl border border-slate-200 relative animate-in zoom-in-95 duration-200 max-h-full flex flex-col overflow-hidden">
             <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <AvatarUsuario
@@ -972,7 +968,7 @@ export function AdminUsuarios() {
                   />
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-700">Avatar de perfil</p>
-                    <p className="text-[11px] text-slate-400">Toque para alterar o ícone</p>
+                    <p className="text-xs text-slate-400">Toque para alterar o ícone</p>
                   </div>
                 </div>
 
@@ -1070,32 +1066,25 @@ export function AdminUsuarios() {
                   <button
                     type="button"
                     onClick={abrirModalPermissoesFormulario}
-                    className="group w-full p-3.5 rounded-2xl bg-slate-50/80 hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-300 transition-all duration-200 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99]"
+                    className="group w-full p-3.5 rounded-2xl bg-slate-50/80 hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-300 transition-all duration-200 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-95"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/90 group-hover:border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0 shadow-2xs">
+                      <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/90 group-hover:border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0 shadow-xs">
                         <LucideIcons.ShieldCheck size={17} strokeWidth={1.5} />
                       </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                            Permissões
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/90 text-[10px] font-medium text-slate-600 tabular-nums">
-                            {qtdAtivasFormulario === totalModulosCatalogo
-                              ? 'Acesso Total'
-                              : `${qtdAtivasFormulario} de ${totalModulosCatalogo}`}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                          {modulosAtivosFormulario.length === 0
-                            ? 'Nenhuma área liberada'
-                            : modulosAtivosFormulario.map((m) => m.tituloCurto).join(' · ')}
-                        </p>
+                      <div className="flex items-center gap-2 flex-wrap min-w-0">
+                        <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                          Permissões
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/90 text-xs font-medium text-slate-600 tabular-nums">
+                          {qtdAtivasFormulario === totalModulosCatalogo
+                            ? 'Acesso Total'
+                            : `${qtdAtivasFormulario} de ${totalModulosCatalogo}`}
+                        </span>
                       </div>
                     </div>
 
-                    <span className="h-8 px-3 rounded-full bg-white border border-slate-200/90 group-hover:border-emerald-300 group-hover:bg-emerald-700 group-hover:text-white text-slate-600 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all duration-200 shrink-0 shadow-2xs">
+                    <span className="h-8 px-3 rounded-full bg-white border border-slate-200/90 group-hover:border-emerald-300 group-hover:bg-emerald-700 group-hover:text-white text-slate-600 text-xs font-semibold inline-flex items-center gap-1.5 transition-all duration-200 shrink-0 shadow-xs">
                       <LucideIcons.SlidersHorizontal size={12} />
                       <span>Gerenciar</span>
                     </span>
@@ -1201,7 +1190,7 @@ export function AdminUsuarios() {
 
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[92vw] sm:max-w-lg md:max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200/90 max-h-[85dvh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+            className="relative w-full max-w-lg md:max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200/90 max-h-full flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
           >
             {/* Cabeçalho fixo */}
             <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
@@ -1217,7 +1206,7 @@ export function AdminUsuarios() {
                     >
                       Permissões
                     </h3>
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200/80 tabular-nums shrink-0">
+                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200/80 tabular-nums shrink-0">
                       {qtdAtivasModal} de {totalModulosModal}
                     </span>
                   </div>
@@ -1241,14 +1230,24 @@ export function AdminUsuarios() {
             {/* Corpo rolável */}
             <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0">
               {ehSuperAdminModalPermissoes ? (
-                <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-1.5">
-                  <div className="flex items-center gap-2 text-emerald-800 font-semibold text-xs">
-                    <LucideIcons.ShieldCheck size={16} />
-                    <span>Acesso Irrestrito (Super Admin)</span>
+                <div className="space-y-4">
+                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-1.5">
+                    <div className="flex items-center gap-2 text-emerald-800 font-semibold text-xs">
+                      <LucideIcons.ShieldCheck size={16} />
+                      <span>Acesso Irrestrito (Super Admin)</span>
+                    </div>
+                    <p className="text-xs text-emerald-700 leading-relaxed">
+                      Contas Super Admin possuem acesso total a todos os módulos operacionais, administrativos e painel master da plataforma.
+                    </p>
                   </div>
-                  <p className="text-xs text-emerald-700/85 leading-relaxed">
-                    Contas Super Admin possuem acesso total a todos os módulos operacionais, administrativos e painel master da plataforma.
-                  </p>
+
+                  <MatrizPermissoesUsuario
+                    ocultarCabecalho
+                    somenteLeitura
+                    permissoes={TODAS_PERMISSOES_TRUE}
+                    onAlterarModulo={() => undefined}
+                    onAplicarPreset={() => undefined}
+                  />
                 </div>
               ) : (
                 <MatrizPermissoesUsuario
@@ -1264,9 +1263,11 @@ export function AdminUsuarios() {
 
             {/* Rodapé fixo */}
             <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
-              <span className="text-[11px] text-slate-400 hidden sm:inline">
+              <span className="text-xs text-slate-400 hidden sm:inline">
                 {usuarioPermissoesDireta
-                  ? 'As alterações serão aplicadas imediatamente ao salvar.'
+                  ? ehSuperAdminModalPermissoes
+                    ? 'Permissões de Super Admin são sempre completas.'
+                    : 'As alterações serão aplicadas imediatamente ao salvar.'
                   : 'As permissões selecionadas serão salvas junto com o usuário.'}
               </span>
 
