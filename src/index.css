@@ -268,6 +268,86 @@ html {
   will-change: transform;
 }
 
+/* ==============================================================================
+   MICROTRANSIÇÕES FLUIDAS DO CARDÁPIO QR (MOBILE-FIRST, GPU-ACCELERATED)
+   ============================================================================== */
+@keyframes qr-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes qr-sheet-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes qr-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes qr-stage-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes qr-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-qr-backdrop {
+  animation: qr-backdrop-in 180ms ease-out forwards;
+}
+
+.animate-qr-sheet {
+  animation: qr-sheet-up 260ms var(--ease-fluid) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-qr-pop {
+  animation: qr-pop-in 180ms var(--ease-spring) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-qr-stage {
+  animation: qr-stage-in 220ms var(--ease-fluid) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-qr-modal {
+  animation: qr-modal-in 200ms var(--ease-spring) forwards;
+  will-change: transform, opacity;
+}
+
 /* Respeito nativo a preferência de movimento reduzido (Acessibilidade WCAG) */
 @media (prefers-reduced-motion: reduce) {
   .dock-motion,
@@ -276,7 +356,12 @@ html {
   .animate-wireframe-wave-5d,
   .animate-wireframe-coco-5d,
   .animate-wireframe-guardasol-5d,
-  .animate-wireframe-onda-5d {
+  .animate-wireframe-onda-5d,
+  .animate-qr-backdrop,
+  .animate-qr-sheet,
+  .animate-qr-pop,
+  .animate-qr-stage,
+  .animate-qr-modal {
     transition-duration: 120ms !important;
     animation: none !important;
   }

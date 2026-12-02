@@ -37,6 +37,8 @@ const AdminFinanceiroMetricas = lazy(() => import('./pages/AdminFinanceiroMetric
 const AdminImpressora = lazy(() => import('./pages/AdminImpressora').then(m => ({ default: m.AdminImpressora })));
 const AdminAssinatura = lazy(() => import('./pages/AdminAssinatura').then(m => ({ default: m.AdminAssinatura })));
 const AdminAssinaturaRenovar = lazy(() => import('./pages/AdminAssinaturaRenovar').then(m => ({ default: m.AdminAssinaturaRenovar })));
+const AdminQrCodes = lazy(() => import('./pages/AdminQrCodes').then(m => ({ default: m.AdminQrCodes })));
+const CardapioCliente = lazy(() => import('./pages/CardapioCliente').then(m => ({ default: m.CardapioCliente })));
 const Estoque = lazy(() => import('./pages/Estoque').then(m => ({ default: m.Estoque })));
 const Cozinha = lazy(() => import('./pages/Cozinha').then(m => ({ default: m.Cozinha })));
 const AssinaturaPendente = lazy(() => import('./pages/AssinaturaPendente').then(m => ({ default: m.AssinaturaPendente })));
@@ -65,6 +67,21 @@ function GestaoRoute({ children }: { children: ReactNode }) {
     cargo === 'admin' ||
     cargo === 'super_admin' ||
     temAlgumaPermissaoGestao(contexto.garcomLogado);
+
+  if (!podeEntrar) {
+    return <Navigate to={obterPrimeiraRotaPermitida(contexto.garcomLogado)} replace />;
+  }
+  return <>{children}</>;
+}
+
+function QrCodesRoute({ children }: { children: ReactNode }) {
+  const contexto = useAppContext();
+  const cargo = contexto.garcomLogado?.cargo;
+  const podeEntrar =
+    cargo === 'admin' ||
+    cargo === 'super_admin' ||
+    temPermissaoModulo(contexto.garcomLogado, 'mesas') ||
+    temPermissaoModulo(contexto.garcomLogado, 'configuracoes');
 
   if (!podeEntrar) {
     return <Navigate to={obterPrimeiraRotaPermitida(contexto.garcomLogado)} replace />;
@@ -184,6 +201,8 @@ export function App() {
           <Route path="/landing" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
           <Route path="/cadastro" element={<Cadastro />} />
+          <Route path="/m/:token" element={<CardapioCliente />} />
+          <Route path="/cardapio/:token" element={<CardapioCliente />} />
 
           {/* TELA DE PENDÊNCIA (Requer login, mas não requer licença ativa) */}
           <Route path="/assinatura-pendente" element={
@@ -226,6 +245,9 @@ export function App() {
           } />
           <Route path="/admin/impressora" element={
             <ProtectedRoute><ModuloRoute modulo="configuracoes"><AdminImpressora /></ModuloRoute></ProtectedRoute>
+          } />
+          <Route path="/admin/qrcodes" element={
+            <ProtectedRoute><QrCodesRoute><AdminQrCodes /></QrCodesRoute></ProtectedRoute>
           } />
           <Route path="/admin/assinatura" element={
             <ProtectedRoute><ModuloRoute modulo="configuracoes"><AdminAssinatura /></ModuloRoute></ProtectedRoute>

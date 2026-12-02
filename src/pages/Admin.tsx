@@ -34,6 +34,7 @@ export function Admin() {
   const podeFinanceiro = temPermissaoModulo(garcomLogado, 'financeiro');
   const podeEstoque = temPermissaoModulo(garcomLogado, 'estoque');
   const podeEquipe = temPermissaoModulo(garcomLogado, 'equipe');
+  const podeMesas = temPermissaoModulo(garcomLogado, 'mesas');
   const podeConfiguracoes = temPermissaoModulo(garcomLogado, 'configuracoes');
 
   // Configuração global SaaS (WhatsApp de Suporte definido pelo Super Admin)
@@ -462,6 +463,27 @@ export function Admin() {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-xs text-slate-400 hidden sm:inline">Garçons e acessos</span>
+                    <LucideIcons.ChevronRight
+                      size={15}
+                      strokeWidth={1.8}
+                      className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
+                    />
+                  </div>
+                </button>
+              )}
+
+              {(podeConfiguracoes || podeMesas) && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/qrcodes')}
+                  className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <LucideIcons.QrCode size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
+                    <span className="text-sm font-normal text-slate-800 truncate">QR Codes das Mesas</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-slate-400 hidden sm:inline">Plaquinhas e cardápio digital</span>
                     <LucideIcons.ChevronRight
                       size={15}
                       strokeWidth={1.8}

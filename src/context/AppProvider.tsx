@@ -47,7 +47,8 @@ import type {
   NotaCompraEstoque,
   NovaNotaCompraInput,
   DBNotaCompraEstoque,
-  DBItemNotaCompra
+  DBItemNotaCompra,
+  ModoSegurancaQr
 } from '../types';
 
 interface DBMesa {
@@ -59,6 +60,9 @@ interface DBMesa {
   nome_cliente?: string;
   itens?: ItemComanda[];
   empresa_id?: string;
+  qr_token?: string;
+  qr_ativo?: boolean;
+  codigo_mesa?: string | null;
 }
 
 interface DBProduto {
@@ -254,7 +258,10 @@ function mapearMesaDB(m: DBMesa): Mesa {
     garcomId: m.garcom_id,
     garcomNome: m.garcom_nome,
     nomeCliente: m.nome_cliente || '',
-    itens: m.itens || []
+    itens: m.itens || [],
+    qrToken: m.qr_token,
+    qrAtivo: m.qr_ativo ?? true,
+    codigoMesa: m.codigo_mesa || undefined
   };
 }
 
@@ -616,7 +623,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ? rawEmpresa.modulos_ativos.filter((m): m is string => typeof m === 'string')
           : [],
         valor_modulos_mensal: Math.max(0, Number(rawEmpresa.valor_modulos_mensal ?? 0) || 0),
-        cancelar_assinatura_ao_vencer: Boolean(rawEmpresa.cancelar_assinatura_ao_vencer)
+        cancelar_assinatura_ao_vencer: Boolean(rawEmpresa.cancelar_assinatura_ao_vencer),
+        qr_modo_seguranca:
+          rawEmpresa.qr_modo_seguranca === 'codigo_mesa' ? 'codigo_mesa' : 'aberto'
       };
     },
     []
@@ -2436,6 +2445,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    for (const [id, diff] of diferencasEstoque) {
+      if (diff <= 0) continue;
+      const p = produtos.find(x => x.id === id);
+      if (p && p.estoque !== undefined && diff > p.estoque) {
+        throw new Error(
+          `Estoque insuficiente para ${p.nome.toUpperCase()} (restam ${p.estoque} un.).`
+        );
+      }
+    }
+
     const clienteLimpo = nomeCliente.trim();
     const novoStatus: 'livre' | 'ocupada' = (itensFinaisParaMesa.length > 0 || clienteLimpo.length > 0) ? 'ocupada' : 'livre';
 
@@ -2900,6 +2919,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ]);
   };
 
+  const regenerarQrMesa = async (mesaId: number): Promise<string> => {
+    const eid = obterEmpresaId();
+    if (!eid) throw new Error('Estabelecimento não identificado.');
+
+    const { data, error } = await supabase.rpc('regenerar_qr_mesa', {
+      p_mesa_id: mesaId
+    });
+    garantirSucesso(error, 'Não foi possível regenerar o QR Code da mesa.');
+
+    await recarregarTabela('mesas');
+    return String(data || '');
+  };
+
+  const alternarQrAtivoMesa = async (mesaId: number | null, ativo: boolean): Promise<void> => {
+    const eid = obterEmpresaId();
+    if (!eid) throw new Error('Estabelecimento não identificado.');
+
+    const { error } = await supabase.rpc('alternar_qr_ativo_mesa', {
+      p_mesa_id: mesaId,
+      p_ativo: ativo
+    });
+    garantirSucesso(error, 'Não foi possível atualizar o status do QR Code.');
+
+    await recarregarTabela('mesas');
+  };
+
+  const atualizarModoSegurancaQr = async (modo: ModoSegurancaQr): Promise<void> => {
+    const eid = obterEmpresaId();
+    if (!eid) throw new Error('Estabelecimento não identificado.');
+
+    const { error } = await supabase.rpc('atualizar_config_qr_empresa', {
+      p_modo_seguranca: modo
+    });
+    garantirSucesso(error, 'Não foi possível atualizar a política de segurança do QR Code.');
+
+    setDadosEmpresa((prev) => (prev ? { ...prev, qr_modo_seguranca: modo } : prev));
+    await recarregarTabela('empresas');
+  };
+
   return (
     <AppContext.Provider value={{
       dadosEmpresa,
@@ -2964,7 +3022,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       registrarMovimentacaoCaixa,
       excluirMovimentacaoCaixa,
       registrarNotaCompraEstoque,
-      estornarNotaCompraEstoque
+      estornarNotaCompraEstoque,
+      regenerarQrMesa,
+      alternarQrAtivoMesa,
+      atualizarModoSegurancaQr
     }}>
       {children}
     </AppContext.Provider>

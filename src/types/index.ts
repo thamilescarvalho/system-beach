@@ -23,6 +23,10 @@ export interface Produto {
   ativo?: boolean;
 }
 
+export type OrigemPedido = 'garcom' | 'qrcode';
+
+export type ModoSegurancaQr = 'aberto' | 'codigo_mesa';
+
 export interface ItemComanda {
   id: string;
   produto: Produto;
@@ -33,6 +37,7 @@ export interface ItemComanda {
   comandaId?: string;
   numeroComanda?: string;
   nomeClienteComanda?: string;
+  origemPedido?: OrigemPedido;
 }
 
 export interface SubComandaMesa {
@@ -50,6 +55,9 @@ export interface Mesa {
   nomeCliente?: string;
   garcomId?: string;
   garcomNome?: string;
+  qrToken?: string;
+  qrAtivo?: boolean;
+  codigoMesa?: string;
 }
 
 export type MetodoPagamento = 'PIX' | 'Crédito' | 'Débito' | 'Dinheiro';

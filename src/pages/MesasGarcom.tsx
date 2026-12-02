@@ -436,9 +436,35 @@ export function MesasGarcom() {
               inputMode="numeric"
               value={numeroMesaInput}
               onChange={(e) => setNumeroMesaInput(e.target.value)}
-              className="w-full bg-slate-100 h-12 rounded-3xl outline-none focus:border-slate-500 focus:bg-white focus:ring-4 focus:ring-slate-100 font-bold text-xl text-center text-slate-800 border border-slate-200 transition-all placeholder:text-slate-400 mb-6"
+              className="w-full bg-slate-100 h-12 rounded-3xl outline-none focus:border-slate-500 focus:bg-white focus:ring-4 focus:ring-slate-100 font-bold text-xl text-center text-slate-800 border border-slate-200 transition-all placeholder:text-slate-400 mb-4"
               autoFocus
             />
+
+            {mesaEditando && (
+              <div className="mb-4 rounded-2xl bg-slate-50 border border-slate-200/80 p-3 flex items-center justify-between gap-2">
+                <div className="text-xs text-slate-600">
+                  <p className="font-semibold text-slate-800">QR Code desta mesa</p>
+                  {mesaEditando.status === 'ocupada' && mesaEditando.codigoMesa ? (
+                    <p className="tabular-nums text-emerald-700 font-medium">
+                      PIN atual: {mesaEditando.codigoMesa}
+                    </p>
+                  ) : (
+                    <p className="text-slate-400">Baixar ou imprimir plaquinha</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalAdminAberto(false);
+                    navigate('/admin/qrcodes');
+                  }}
+                  className="h-8 px-3 rounded-full bg-white hover:bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <LucideIcons.QrCode size={13} />
+                  <span>Gerenciar</span>
+                </button>
+              </div>
+            )}
 
             <div className="flex gap-3">
               {mesaEditando && (

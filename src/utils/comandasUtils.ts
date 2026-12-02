@@ -46,6 +46,16 @@ export function criarIdComandaPorCartao(numeroCartao: string): string {
   return cartaoLimpo ? `cmd_${cartaoLimpo}` : COMANDA_ID_PADRAO;
 }
 
+export function criarIdComandaPorNomeCliente(nome: string): string {
+  const slug = (nome || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return slug ? `cmd_cli_${slug}` : COMANDA_ID_PADRAO;
+}
+
 export function extrairInfoComandaCliente(nomeClienteRaw?: string): {
   numeroComanda?: string;
   nomeClienteLimpo: string;
@@ -88,8 +98,21 @@ export function extrairSubcomandasDaMesa(mesa?: Mesa | null): SubComandaMesa[] {
   if (!mesa) return [];
 
   const mapa = new Map<string, SubComandaMesa>();
+  const mapaPorNomeSemCartao = new Map<string, string>();
 
-  // 1. Parseia os segmentos salvos em mesa.nomeCliente (ex: "JOÃO | #105 MARIA")
+  // Mapeia previamente os comandaId gravados nos itens para preservar comandas individuais sem cartão
+  (mesa.itens || []).forEach((item: ItemComanda) => {
+    const numeroComanda = item.numeroComanda ? limparNumeroCartao(item.numeroComanda) : '';
+    const id =
+      item.comandaId ||
+      (numeroComanda ? criarIdComandaPorCartao(numeroComanda) : COMANDA_ID_PADRAO);
+    const nomeItem = (item.nomeClienteComanda || '').trim().toUpperCase();
+    if (!numeroComanda && nomeItem && !mapaPorNomeSemCartao.has(nomeItem)) {
+      mapaPorNomeSemCartao.set(nomeItem, id);
+    }
+  });
+
+  // 1. Parseia os segmentos salvos em mesa.nomeCliente (ex: "JOÃO | #105 MARIA | PEDRO")
   const segmentos = (mesa.nomeCliente || '')
     .split('|')
     .map((s) => s.trim())
@@ -113,7 +136,14 @@ export function extrairSubcomandasDaMesa(mesa?: Mesa | null): SubComandaMesa[] {
       const numeroComanda = ehComandaAvulsa(mesa.numero)
         ? obterNumeroCartaoAvulsa(mesa.numero)
         : '';
-      const id = numeroComanda ? criarIdComandaPorCartao(numeroComanda) : COMANDA_ID_PADRAO;
+      const nomeNormalizado = seg.toUpperCase();
+      const idPorItens = !numeroComanda ? mapaPorNomeSemCartao.get(nomeNormalizado) : undefined;
+      const id = numeroComanda
+        ? criarIdComandaPorCartao(numeroComanda)
+        : idPorItens ||
+          (!mapa.has(COMANDA_ID_PADRAO)
+            ? COMANDA_ID_PADRAO
+            : criarIdComandaPorNomeCliente(seg));
       if (!mapa.has(id)) {
         mapa.set(id, {
           id,

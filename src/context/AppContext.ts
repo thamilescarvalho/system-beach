@@ -5,7 +5,7 @@ import type {
   MovimentacaoEstoque, Pagamento, Categoria, PagamentoGarcom,
   NovoPagamentoGarcom, StatusPagamentoGarcom,
   ContaFinanceira, NovaContaFinanceira, MovimentacaoCaixa, NovaMovimentacaoCaixa,
-  NotaCompraEstoque, NovaNotaCompraInput, ModuloPermissao
+  NotaCompraEstoque, NovaNotaCompraInput, ModuloPermissao, ModoSegurancaQr
 } from '../types';
 
 export interface EmpresaSaaS {
@@ -26,6 +26,8 @@ export interface EmpresaSaaS {
   valor_modulos_mensal?: number;
   /** True quando o cliente agendou cancelamento da renovação automática ao fim da vigência. */
   cancelar_assinatura_ao_vencer?: boolean;
+  /** Modo de segurança para pedidos via QR Code ('aberto' | 'codigo_mesa'). */
+  qr_modo_seguranca?: ModoSegurancaQr;
 }
 
 /** Nome padrão da plataforma, exibido quando o estabelecimento não personalizou sua identidade. */
@@ -115,6 +117,9 @@ export interface AppContextType {
   excluirMovimentacaoCaixa: (id: string) => Promise<void>;
   registrarNotaCompraEstoque: (dados: NovaNotaCompraInput) => Promise<{ notaId: string; movimentacaoCaixaId?: string | null; valorTotal: number }>;
   estornarNotaCompraEstoque: (notaId: string) => Promise<void>;
+  regenerarQrMesa: (mesaId: number) => Promise<string>;
+  alternarQrAtivoMesa: (mesaId: number | null, ativo: boolean) => Promise<void>;
+  atualizarModoSegurancaQr: (modo: ModoSegurancaQr) => Promise<void>;
 }
 
 export const AppContext = createContext<AppContextType | undefined>(undefined);

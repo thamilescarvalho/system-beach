@@ -935,8 +935,13 @@ export function Cozinha() {
 
                                 {/* Nome completo + setor/tempo + observação em destaque */}
                                 <div className="min-w-0 flex-1">
-                                  <p className="text-sm font-bold text-slate-900 uppercase leading-snug wrap-break-word">
-                                    {item.produto.nome}
+                                  <p className="text-sm font-bold text-slate-900 uppercase leading-snug wrap-break-word flex items-center gap-1.5">
+                                    <span>{item.produto.nome}</span>
+                                    {item.origemPedido === 'qrcode' && (
+                                      <span className="px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-700 text-xs font-semibold shrink-0">
+                                        QR
+                                      </span>
+                                    )}
                                   </p>
 
                                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mt-1">
@@ -1063,8 +1068,13 @@ export function Cozinha() {
                                 {item.quantidade}x
                               </span>
                               <div className="min-w-0 flex-1">
-                                <p className="font-semibold text-emerald-950 line-through text-sm uppercase leading-snug wrap-break-word">
-                                  {item.produto.nome}
+                                <p className="font-semibold text-emerald-950 line-through text-sm uppercase leading-snug wrap-break-word flex items-center gap-1.5">
+                                  <span>{item.produto.nome}</span>
+                                  {item.origemPedido === 'qrcode' && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-700 text-xs font-semibold no-underline shrink-0">
+                                      QR
+                                    </span>
+                                  )}
                                 </p>
                                 {item.observacao && (
                                   <p className="text-xs text-emerald-800 leading-snug wrap-break-word mt-0.5">

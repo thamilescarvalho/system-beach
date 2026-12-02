@@ -146,6 +146,10 @@ const agruparItensParaInterface = (
           item.nomeClienteComanda || existente.nomeClienteComanda || fallbackNomeCliente,
         quantidade: existente.quantidade + item.quantidade,
         statusCozinha: novoStatus,
+        origemPedido:
+          existente.origemPedido === 'qrcode' || item.origemPedido === 'qrcode'
+            ? 'qrcode'
+            : existente.origemPedido,
         observacao: item.observacao
           ? existente.observacao && existente.observacao !== item.observacao
             ? `${existente.observacao} | ${item.observacao}`
@@ -494,7 +498,9 @@ export function Comanda() {
     const editandoId = modalSubcomanda.editandoId;
     const subOriginal = editandoId ? subcomandas.find((s) => s.id === editandoId) : undefined;
     const permiteSemNumero = Boolean(
-      editandoId && subcomandas.length === 1 && !subOriginal?.numeroComanda
+      editandoId &&
+        ((subcomandas.length === 1 && !subOriginal?.numeroComanda) ||
+          subOriginal?.id.startsWith('cmd_cli_'))
     );
 
     const cartaoLimpo = limparNumeroCartao(subCartaoInput);
@@ -633,10 +639,14 @@ export function Comanda() {
 
       if (acao === 'mais') {
         if (produto.estoque !== undefined) {
+          const qtdJaSalvaNaMesa = (mesaAtual?.itens || [])
+            .filter((i) => i.produto.id === produto.id)
+            .reduce((acc, i) => acc + i.quantidade, 0);
           const qtdTotalNaMesa = prev
             .filter((i) => i.produto.id === produto.id)
             .reduce((acc, i) => acc + i.quantidade, 0);
-          if (qtdTotalNaMesa >= produto.estoque) {
+          const qtdAdicionalNaoSalva = Math.max(0, qtdTotalNaMesa - qtdJaSalvaNaMesa);
+          if (qtdAdicionalNaoSalva >= produto.estoque) {
             dispararToast(
               `Sem estoque! Restam ${produto.estoque} un. de ${produto.nome.toUpperCase()}.`,
               'alerta'
@@ -1317,6 +1327,16 @@ export function Comanda() {
                   )}
                 </div>
 
+                {mesaAtual?.status === 'ocupada' && !infoLocal.isAvulsa && mesaAtual.codigoMesa && (
+                  <span
+                    title="Código de 4 dígitos para o cliente vincular comanda via QR Code"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-50 border border-emerald-200/80 text-xs font-semibold text-emerald-800 tabular-nums shrink-0"
+                  >
+                    <LucideIcons.QrCode size={12} strokeWidth={2} />
+                    <span>{mesaAtual.codigoMesa}</span>
+                  </span>
+                )}
+
                 <button
                   type="button"
                   onClick={() => abrirModalEditarSubcomanda(subcomandaAtiva)}
@@ -1523,8 +1543,13 @@ export function Comanda() {
                                         {etiquetaComandaItem}
                                       </span>
                                     )}
-                                    <span className="font-medium text-slate-700 text-xs leading-tight uppercase truncate">
-                                      <span>{item.produto.nome}</span>
+                                    <span className="font-medium text-slate-700 text-xs leading-tight uppercase truncate flex items-center gap-1.5">
+                                      <span className="truncate">{item.produto.nome}</span>
+                                      {item.origemPedido === 'qrcode' && (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 border border-sky-200/80 text-sky-700 text-xs font-semibold shrink-0">
+                                          QR
+                                        </span>
+                                      )}
                                     </span>
                                     {item.observacao && (
                                       <span className="text-[9px] text-sky-600 font-medium uppercase tracking-wider bg-sky-50 border border-sky-100 px-2 py-0.5 rounded-md truncate max-w-full inline-block mt-1 self-start">

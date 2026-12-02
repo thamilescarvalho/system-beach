@@ -148,6 +148,23 @@ export function Header() {
               prioridadeAlta: true
             });
           } else if (
+            item.statusCozinha === 'pendente' &&
+            item.origemPedido === 'qrcode' &&
+            (podeEntrarMesa || podeCozinha)
+          ) {
+            lista.push({
+              id: `qr_pedido_${mesa.numero}_${item.id}`,
+              categoria: 'bar',
+              titulo: `Pedido via QR • ${localMesa}`,
+              descricao: `${item.quantidade}x ${item.produto.nome.toUpperCase()}${
+                item.nomeClienteComanda ? ` (${item.nomeClienteComanda})` : ''
+              }`,
+              detalheTempo: formatarDiaMesHora(item.horaPedido),
+              ordemTimestamp: converterHoraPedidoMs(item.horaPedido, 105000 + idx),
+              rotaDestino: podeEntrarMesa ? `/comanda/${mesa.numero}` : '/cozinha',
+              prioridadeAlta: true
+            });
+          } else if (
             (item.statusCozinha === 'pendente' || item.statusCozinha === 'preparo') &&
             podeCozinha
           ) {
@@ -517,6 +534,7 @@ export function Header() {
     if (path === '/admin/financeiro/metricas') return 'Métricas Financeiras';
     if (path === '/admin/equipe') return 'Usuários';
     if (path === '/admin/impressora') return 'Impressora';
+    if (path === '/admin/qrcodes') return 'QR Codes das Mesas';
     if (path === '/admin/assinatura/renovar') return 'Renovar Assinatura';
     if (path === '/admin/assinatura') return 'Assinatura';
     if (path === '/perfil' || path === '/admin/perfil') return 'Meu Perfil';
