@@ -8,6 +8,7 @@ import { MAPA_ICONES_CATEGORIA } from '../utils/iconesCategoria';
 import { resolverSetorProduto } from '../utils/setorProducao';
 import { temPermissaoModulo } from '../utils/permissoes';
 import * as LucideIcons from '../utils/lucideIcons';
+import { ModalBase } from '../components/ModalBase';
 import { ModalConfirmacao } from '../components/ModalConfirmacao';
 import { ModalNotaCompraEstoque } from '../components/financeiro/ModalNotaCompraEstoque';
 
@@ -109,6 +110,14 @@ export function Estoque() {
   const [novoProdCusto, setNovoProdCusto] = useState('');
   const [novoProdAtivo, setNovoProdAtivo] = useState(true);
   const [novoProdSetor, setNovoProdSetor] = useState<SetorProducao>('bar');
+  const [novoProdDescricao, setNovoProdDescricao] = useState('');
+  const [novoProdImagensExtras, setNovoProdImagensExtras] = useState<
+    Array<{ url: string; file?: File; preview: string }>
+  >([]);
+  const [novoProdEmPromocao, setNovoProdEmPromocao] = useState(false);
+  const [novoProdPrecoOriginal, setNovoProdPrecoOriginal] = useState('');
+  const [novoProdServePessoas, setNovoProdServePessoas] = useState('');
+  const [novoProdDestaqueTag, setNovoProdDestaqueTag] = useState('');
 
   const [qtdForm, setQtdForm] = useState('');
   const [custoDigitado, setCustoDigitado] = useState('');
@@ -167,7 +176,8 @@ export function Estoque() {
         termo === '' ||
         p.nome.toLowerCase().includes(termo) ||
         p.categoria.toLowerCase().includes(termo) ||
-        (p.subcategoria && p.subcategoria.toLowerCase().includes(termo));
+        (p.subcategoria && p.subcategoria.toLowerCase().includes(termo)) ||
+        (p.descricao && p.descricao.toLowerCase().includes(termo));
       const matchCategoria = !catAlvo || p.categoria.trim().toUpperCase() === catAlvo;
       const matchStatus =
         !categoriaAtiva ||
@@ -316,6 +326,20 @@ export function Estoque() {
     }
   };
 
+  const handleAdicionarFotoExtra = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setNovoProdImagensExtras((prev) => {
+      if (prev.length >= 2) return prev;
+      return [...prev, { url: '', file, preview: URL.createObjectURL(file) }];
+    });
+    e.target.value = '';
+  };
+
+  const handleRemoverFotoExtra = (indice: number) => {
+    setNovoProdImagensExtras((prev) => prev.filter((_, idx) => idx !== indice));
+  };
+
   const abrirModalNovoProduto = () => {
     setEditandoId(null);
     const catInicial = categoriaAtiva || (categorias.length > 0 ? categorias[0].nome : '');
@@ -323,11 +347,17 @@ export function Estoque() {
     setNovoProdSetor(resolverSetorProduto({ nome: '', categoria: catInicial }, categorias));
     setNovoProdNome('');
     setNovoProdSubCat('');
+    setNovoProdDescricao('');
     setNovoProdImagemUrl('');
     setNovoProdImagemFile(null);
     setImagemPreview(null);
+    setNovoProdImagensExtras([]);
     setNovoProdVenda('');
     setNovoProdCusto('');
+    setNovoProdEmPromocao(false);
+    setNovoProdPrecoOriginal('');
+    setNovoProdServePessoas('');
+    setNovoProdDestaqueTag('');
     setNovoProdAtivo(true);
     setModalNovoProduto(true);
   };
@@ -337,12 +367,25 @@ export function Estoque() {
     setNovoProdNome(produto.nome);
     setNovoProdCat(produto.categoria);
     setNovoProdSubCat(produto.subcategoria || '');
+    setNovoProdDescricao(produto.descricao || '');
     setNovoProdSetor(resolverSetorProduto(produto, categorias));
     setNovoProdImagemUrl(produto.imagem_url || '');
     setNovoProdImagemFile(null);
     setImagemPreview(produto.imagem_url || null);
+    setNovoProdImagensExtras(
+      (produto.imagens_extras || [])
+        .filter((u) => Boolean(u && u.trim() !== ''))
+        .slice(0, 2)
+        .map((url) => ({ url, preview: url }))
+    );
     setNovoProdVenda(produto.preco.toString());
     setNovoProdCusto((produto.precoCusto || 0).toString());
+    const temPromo =
+      typeof produto.preco_original === 'number' && produto.preco_original > produto.preco;
+    setNovoProdEmPromocao(temPromo);
+    setNovoProdPrecoOriginal(temPromo && produto.preco_original ? produto.preco_original.toString() : '');
+    setNovoProdServePessoas(produto.serve_pessoas ? String(produto.serve_pessoas) : '');
+    setNovoProdDestaqueTag(produto.destaque_tag || '');
     setNovoProdAtivo(produto.ativo !== false);
     setProdutoDetalhe(null);
     setModalNovoProduto(true);
@@ -354,17 +397,32 @@ export function Estoque() {
       return;
     }
 
+    const precoVendaNum = parseFloat(novoProdVenda.replace(',', '.')) || 0;
+    const precoOrigNum = novoProdEmPromocao
+      ? parseFloat(novoProdPrecoOriginal.replace(',', '.')) || 0
+      : 0;
+
+    if (novoProdEmPromocao && precoOrigNum <= precoVendaNum) {
+      mostrarToast(
+        'Na promoção, o preço original (De) deve ser maior que o preço de venda atual.',
+        'erro'
+      );
+      return;
+    }
+
     setSalvandoProduto(true);
     let urlFinal = novoProdImagemUrl;
+    const imagensExtrasFinais: string[] = [];
+
+    const opcoesCompressao = {
+      maxSizeMB: 0.1,
+      maxWidthOrHeight: 1024,
+      useWebWorker: true,
+      initialQuality: 0.8
+    };
 
     if (novoProdImagemFile) {
       try {
-        const opcoesCompressao = {
-          maxSizeMB: 0.1,
-          maxWidthOrHeight: 1024,
-          useWebWorker: true,
-          initialQuality: 0.8
-        };
         const arquivoComprimido = await imageCompression(novoProdImagemFile, opcoesCompressao);
         const urlUploaded = await contexto.uploadImagemProduto(arquivoComprimido);
         if (urlUploaded) {
@@ -377,13 +435,34 @@ export function Estoque() {
       }
     }
 
+    for (const extra of novoProdImagensExtras) {
+      if (extra.file) {
+        try {
+          const arquivoExtra = await imageCompression(extra.file, opcoesCompressao);
+          const urlExtra = await contexto.uploadImagemProduto(arquivoExtra);
+          if (urlExtra) imagensExtrasFinais.push(urlExtra);
+        } catch {
+          mostrarToast('Não foi possível processar uma das fotos extras.', 'erro');
+          setSalvandoProduto(false);
+          return;
+        }
+      } else if (extra.url.trim()) {
+        imagensExtrasFinais.push(extra.url.trim());
+      }
+    }
+
     const dadosSalvar = {
       nome: novoProdNome.trim().toUpperCase(),
       categoria: novoProdCat.trim(),
       subcategoria: novoProdSubCat.trim().toUpperCase(),
+      descricao: novoProdDescricao.trim(),
+      imagens_extras: imagensExtrasFinais.slice(0, 2),
+      preco_original: novoProdEmPromocao ? precoOrigNum : null,
+      serve_pessoas: novoProdServePessoas ? Number(novoProdServePessoas) : null,
+      destaque_tag: novoProdDestaqueTag.trim() || null,
       setor: novoProdSetor,
       imagem_url: urlFinal,
-      preco: parseFloat(novoProdVenda.replace(',', '.')) || 0,
+      preco: precoVendaNum,
       precoCusto: parseFloat(novoProdCusto.replace(',', '.')) || 0,
       ativo: novoProdAtivo
     };
@@ -401,12 +480,18 @@ export function Estoque() {
       setNovoProdNome('');
       setNovoProdCat('');
       setNovoProdSubCat('');
+      setNovoProdDescricao('');
       setNovoProdSetor('bar');
       setNovoProdImagemUrl('');
       setNovoProdImagemFile(null);
       setImagemPreview(null);
+      setNovoProdImagensExtras([]);
       setNovoProdVenda('');
       setNovoProdCusto('');
+      setNovoProdEmPromocao(false);
+      setNovoProdPrecoOriginal('');
+      setNovoProdServePessoas('');
+      setNovoProdDestaqueTag('');
       setNovoProdAtivo(true);
       setEditandoId(null);
     } catch {
@@ -1527,291 +1612,445 @@ export function Estoque() {
       {/* ========================================================= */}
       {/* MODAL: CRIAR / EDITAR PRODUTO                             */}
       {/* ========================================================= */}
-      {modalNovoProduto && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
-          <div
-            className="absolute inset-0"
-            onClick={() => !salvandoProduto && setModalNovoProduto(false)}
-          />
-          <div className="bg-white rounded-3xl w-full max-w-[92vw] sm:max-w-lg md:max-w-2xl lg:max-w-3xl shadow-2xl border border-slate-200 relative animate-in zoom-in-95 duration-200 max-h-[86dvh] flex flex-col overflow-hidden">
-            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
-                  <LucideIcons.Package size={19} />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
-                    {editandoId ? 'Editar produto' : 'Novo produto'}
-                  </h3>
-                  <p className="text-xs text-slate-400 truncate">
-                    {editandoId
-                      ? 'Atualize dados, preço, área de preparo e exibição'
-                      : 'Cadastro de item no estoque e cardápio'}
-                  </p>
-                </div>
+      <ModalBase
+        aberto={modalNovoProduto}
+        onFechar={() => setModalNovoProduto(false)}
+        bloqueado={salvandoProduto}
+        tamanho="lg"
+        zIndexClass="z-60"
+        titulo={editandoId ? 'Editar produto' : 'Novo produto'}
+        subtitulo={
+          editandoId
+            ? 'Dados, descrição do cardápio, fotos, promoção e preparo'
+            : 'Cadastro completo para estoque e cardápio digital'
+        }
+        icone={<LucideIcons.Package size={19} />}
+        tomIcone="emerald"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => !salvandoProduto && setModalNovoProduto(false)}
+              disabled={salvandoProduto}
+              className="h-10 px-5 rounded-xl text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 font-medium text-xs transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleSalvarProduto}
+              disabled={salvandoProduto}
+              className="h-10 px-6 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer shadow-xs"
+            >
+              {salvandoProduto ? (
+                <>
+                  <LucideIcons.Loader2 size={14} className="animate-spin" />
+                  <span>Salvando...</span>
+                </>
+              ) : (
+                <>
+                  <LucideIcons.Check size={14} strokeWidth={2.5} />
+                  <span>{editandoId ? 'Salvar alterações' : 'Cadastrar produto'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5 items-start">
+          {/* Coluna Esquerda (Desktop): Fotos (até 3), Área de Preparo e Visibilidade */}
+          <div className="md:col-span-5 space-y-3.5 sm:space-y-4">
+            {/* Galeria de Fotos do Produto (até 3 fotos) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-slate-600">
+                  Fotos do produto (até 3)
+                </label>
+                <span className="text-xs text-slate-400">Opcional</span>
+              </div>
+
+              <div className="flex items-center justify-center px-4 py-3 md:py-4 border border-dashed border-slate-300 rounded-2xl relative hover:border-emerald-500 hover:bg-slate-50/70 transition-colors bg-slate-50/40 group cursor-pointer overflow-hidden min-h-24">
+                {imagemPreview ? (
+                  <div className="relative inline-block">
+                    <img
+                      src={imagemPreview}
+                      alt="Foto principal"
+                      className="mx-auto h-24 w-24 object-cover rounded-2xl shadow-xs border border-slate-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setImagemPreview(null);
+                        setNovoProdImagemFile(null);
+                        setNovoProdImagemUrl('');
+                      }}
+                      aria-label="Remover foto principal"
+                      className="absolute -top-2 -right-2 bg-rose-100 text-rose-600 rounded-full p-1 shadow-xs hover:bg-rose-200 transition-colors border border-rose-200 cursor-pointer"
+                    >
+                      <LucideIcons.X size={13} strokeWidth={2.5} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 pointer-events-none">
+                    <div className="h-10 w-10 text-slate-400 bg-white border border-slate-200 rounded-xl flex items-center justify-center group-hover:text-emerald-700 group-hover:border-emerald-200 transition-colors shrink-0">
+                      <LucideIcons.ImagePlus size={18} strokeWidth={1.8} />
+                    </div>
+                    <div className="text-left">
+                      <p className="text-xs font-medium text-slate-600">
+                        <span className="text-emerald-700 font-semibold">Toque</span> para escolher foto principal
+                      </p>
+                      <p className="text-xs text-slate-400">PNG, JPG ou WEBP (máx. 5MB)</p>
+                    </div>
+                  </div>
+                )}
+                {!imagemPreview && (
+                  <input
+                    type="file"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    accept="image/png, image/jpeg, image/jpg, image/webp"
+                    onChange={handleImageChange}
+                  />
+                )}
+              </div>
+
+              {/* Fotos extras (até 2 adicionais) */}
+              <div className="grid grid-cols-2 gap-2">
+                {novoProdImagensExtras.map((extra, idx) => (
+                  <div
+                    key={`${extra.preview}_${idx}`}
+                    className="relative h-16 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center p-1"
+                  >
+                    <img
+                      src={extra.preview}
+                      alt={`Foto extra ${idx + 2}`}
+                      className="h-full w-full object-cover rounded-lg"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoverFotoExtra(idx)}
+                      aria-label={`Remover foto ${idx + 2}`}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center hover:bg-rose-200 cursor-pointer"
+                    >
+                      <LucideIcons.X size={11} strokeWidth={2.5} />
+                    </button>
+                  </div>
+                ))}
+
+                {novoProdImagensExtras.length < 2 && (
+                  <label className="h-16 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 hover:border-emerald-500 hover:bg-slate-50 transition-colors flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 cursor-pointer">
+                    <LucideIcons.ImagePlus size={14} className="text-emerald-700" />
+                    <span>Foto {novoProdImagensExtras.length + 2}</span>
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept="image/png, image/jpeg, image/jpg, image/webp"
+                      onChange={handleAdicionarFotoExtra}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+
+            {/* Área de Preparo (Bar ou Cozinha) */}
+            <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-800">
+                  Área de preparo *
+                </label>
+                <span className="text-xs font-medium text-slate-400">
+                  Destino do pedido
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 bg-white p-1 rounded-xl border border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setNovoProdSetor('bar')}
+                  aria-pressed={novoProdSetor === 'bar'}
+                  className={`h-10 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    novoProdSetor === 'bar'
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <LucideIcons.Beer size={15} />
+                  <span>Bar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setNovoProdSetor('cozinha')}
+                  aria-pressed={novoProdSetor === 'cozinha'}
+                  className={`h-10 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    novoProdSetor === 'cozinha'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <LucideIcons.ChefHat size={15} />
+                  <span>Cozinha</span>
+                </button>
+              </div>
+
+              <p className="text-xs text-slate-500 leading-snug">
+                Define se o item aparece no filtro{' '}
+                <strong className="font-semibold text-slate-700">
+                  {novoProdSetor === 'bar' ? 'Bar' : 'Cozinha'}
+                </strong>{' '}
+                ao sair um pedido na comanda.
+              </p>
+            </div>
+
+            {/* Toggle Ativo no Cardápio */}
+            <div className="flex items-center justify-between bg-slate-50 px-3.5 py-3 rounded-2xl border border-slate-200/80">
+              <div className="min-w-0 pr-3">
+                <p className="text-xs font-semibold text-slate-800">Exibir no cardápio</p>
+                <p className="text-xs text-slate-400 truncate">
+                  Disponível para lançamento nas comandas
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => !salvandoProduto && setModalNovoProduto(false)}
-                aria-label="Fechar"
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                role="switch"
+                aria-checked={novoProdAtivo}
+                onClick={() => setNovoProdAtivo(!novoProdAtivo)}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                  novoProdAtivo ? 'bg-emerald-600' : 'bg-slate-300'
+                }`}
               >
-                <LucideIcons.X size={15} />
+                <div
+                  className={`bg-white w-5 h-5 rounded-full shadow-xs transform transition-transform ${
+                    novoProdAtivo ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
               </button>
             </div>
+          </div>
 
-            <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0">
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5 items-start">
-                {/* Coluna Esquerda (Desktop): Foto, Área de Preparo e Visibilidade */}
-                <div className="md:col-span-5 space-y-3.5 sm:space-y-4">
-                  {/* Foto do Produto */}
-                  <div>
-                    <label className="text-xs font-medium text-slate-600 block mb-1.5">
-                      Foto do produto (opcional)
-                    </label>
-                    <div className="flex items-center justify-center px-4 py-3 md:py-5 border border-dashed border-slate-300 rounded-2xl relative hover:border-emerald-500 hover:bg-slate-50/70 transition-colors bg-slate-50/40 group cursor-pointer overflow-hidden min-h-22 sm:min-h-28">
-                      {imagemPreview ? (
-                        <div className="relative inline-block">
-                          <img
-                            src={imagemPreview}
-                            alt="Preview"
-                            className="mx-auto h-24 w-24 object-cover rounded-2xl shadow-xs border border-slate-200"
-                          />
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.preventDefault();
-                              setImagemPreview(null);
-                              setNovoProdImagemFile(null);
-                              setNovoProdImagemUrl('');
-                            }}
-                            aria-label="Remover foto"
-                            className="absolute -top-2 -right-2 bg-rose-100 text-rose-600 rounded-full p-1 shadow-xs hover:bg-rose-200 transition-colors border border-rose-200 cursor-pointer"
-                          >
-                            <LucideIcons.X size={13} strokeWidth={2.5} />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-3 pointer-events-none">
-                          <div className="h-10 w-10 text-slate-400 bg-white border border-slate-200 rounded-xl flex items-center justify-center group-hover:text-emerald-700 group-hover:border-emerald-200 transition-colors shrink-0">
-                            <LucideIcons.ImagePlus size={18} strokeWidth={1.8} />
-                          </div>
-                          <div className="text-left">
-                            <p className="text-xs font-medium text-slate-600">
-                              <span className="text-emerald-700 font-semibold">Toque</span> para escolher foto
-                            </p>
-                            <p className="text-xs text-slate-400">PNG, JPG ou WEBP (máx. 5MB)</p>
-                          </div>
-                        </div>
-                      )}
-                      {!imagemPreview && (
-                        <input
-                          type="file"
-                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                          accept="image/png, image/jpeg, image/jpg, image/webp"
-                          onChange={handleImageChange}
-                        />
-                      )}
-                    </div>
-                  </div>
+          {/* Coluna Direita (Desktop): Nome, Descrição, Categoria, Rendimento, Promoção */}
+          <div className="md:col-span-7 space-y-3.5">
+            {/* Nome do Produto */}
+            <div>
+              <label className="text-xs font-medium text-slate-600 block mb-1.5">
+                Nome do produto *
+              </label>
+              <input
+                type="text"
+                value={novoProdNome}
+                onChange={(e) => setNovoProdNome(e.target.value)}
+                placeholder="Ex: Peixe na Brasa (2 Pessoas)"
+                className="w-full h-11 bg-slate-50 px-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white font-semibold uppercase text-slate-800 text-sm transition-all"
+              />
+            </div>
 
-                  {/* Área de Preparo (Bar ou Cozinha) */}
-                  <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-semibold text-slate-800">
-                        Área de preparo *
-                      </label>
-                      <span className="text-[11px] font-medium text-slate-400">
-                        Destino do pedido
-                      </span>
-                    </div>
+            {/* Descrição do Produto (Cardápio Digital) */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="estoque-prod-descricao" className="text-xs font-medium text-slate-600">
+                  Descrição do produto (Cardápio Digital)
+                </label>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  {novoProdDescricao.length}/400
+                </span>
+              </div>
+              <textarea
+                id="estoque-prod-descricao"
+                rows={3}
+                maxLength={400}
+                value={novoProdDescricao}
+                onChange={(e) => setNovoProdDescricao(e.target.value)}
+                placeholder="Descreva ingredientes, acompanhamentos, ponto de preparo ou diferenciais para o cliente..."
+                className="w-full bg-slate-50 p-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white text-sm text-slate-800 placeholder:text-slate-400 transition-all resize-none"
+              />
+            </div>
 
-                    <div className="grid grid-cols-2 gap-2 bg-white p-1 rounded-xl border border-slate-200/80">
-                      <button
-                        type="button"
-                        onClick={() => setNovoProdSetor('bar')}
-                        aria-pressed={novoProdSetor === 'bar'}
-                        className={`h-10 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                          novoProdSetor === 'bar'
-                            ? 'bg-emerald-700 text-white shadow-xs'
-                            : 'text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        <LucideIcons.Beer size={15} />
-                        <span>Bar</span>
-                      </button>
+            {/* Categoria e Tamanho */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium text-slate-600 block mb-1.5">
+                  Categoria *
+                </label>
+                <select
+                  value={
+                    categorias.find(
+                      (c) => c.nome.trim().toUpperCase() === novoProdCat.trim().toUpperCase()
+                    )?.nome ?? novoProdCat
+                  }
+                  onChange={(e) => setNovoProdCat(e.target.value)}
+                  className="w-full h-11 bg-slate-50 px-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white text-xs font-medium uppercase text-slate-800 transition-all"
+                >
+                  {categorias.length === 0 && (
+                    <option value="" disabled>
+                      Crie uma categoria
+                    </option>
+                  )}
+                  {categorias.map((cat) => (
+                    <option key={cat.id} value={cat.nome}>
+                      {cat.nome.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setNovoProdSetor('cozinha')}
-                        aria-pressed={novoProdSetor === 'cozinha'}
-                        className={`h-10 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                          novoProdSetor === 'cozinha'
-                            ? 'bg-amber-600 text-white shadow-xs'
-                            : 'text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        <LucideIcons.ChefHat size={15} />
-                        <span>Cozinha</span>
-                      </button>
-                    </div>
+              <div>
+                <label className="text-xs font-medium text-slate-600 block mb-1.5">
+                  Tamanho / Tipo
+                </label>
+                <input
+                  type="text"
+                  value={novoProdSubCat}
+                  onChange={(e) => setNovoProdSubCat(e.target.value)}
+                  placeholder="Ex: 600ML, 2 PESSOAS"
+                  className="w-full h-11 bg-slate-50 px-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white font-medium uppercase text-xs text-slate-800 transition-all"
+                />
+              </div>
+            </div>
 
-                    <p className="text-[11px] text-slate-500 leading-snug">
-                      Define se o item aparece no filtro{' '}
-                      <strong className="font-semibold text-slate-700">
-                        {novoProdSetor === 'bar' ? 'Bar' : 'Cozinha'}
-                      </strong>{' '}
-                      ao sair um pedido na comanda.
+            {/* Rendimento e Selo de Destaque */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="estoque-serve-pessoas" className="text-xs font-medium text-slate-600 block mb-1.5">
+                  Serve quantas pessoas?
+                </label>
+                <select
+                  id="estoque-serve-pessoas"
+                  value={novoProdServePessoas}
+                  onChange={(e) => setNovoProdServePessoas(e.target.value)}
+                  className="w-full h-11 bg-slate-50 px-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white text-xs font-medium text-slate-800 transition-all"
+                >
+                  <option value="">Não informar</option>
+                  <option value="1">Individual (1 pessoa)</option>
+                  <option value="2">Serve 2 pessoas</option>
+                  <option value="3">Serve 3 pessoas</option>
+                  <option value="4">Serve 4 pessoas</option>
+                  <option value="6">Serve 6+ pessoas</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="estoque-destaque-tag" className="text-xs font-medium text-slate-600 block mb-1.5">
+                  Selo de destaque
+                </label>
+                <select
+                  id="estoque-destaque-tag"
+                  value={novoProdDestaqueTag}
+                  onChange={(e) => setNovoProdDestaqueTag(e.target.value)}
+                  className="w-full h-11 bg-slate-50 px-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white text-xs font-medium text-slate-800 transition-all"
+                >
+                  <option value="">Sem selo</option>
+                  <option value="Mais pedido">Mais pedido</option>
+                  <option value="Sugestão da Casa">Sugestão da Casa</option>
+                  <option value="Novidade">Novidade</option>
+                  <option value="Especial Praia">Especial Praia</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Preço de Venda e Custo */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium text-slate-600 block mb-1.5">
+                  Preço de venda *
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    value={novoProdVenda}
+                    onChange={(e) => setNovoProdVenda(e.target.value)}
+                    className="w-full h-11 bg-slate-50 pl-9 pr-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white font-semibold text-sm text-emerald-700 transition-all tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-600 block mb-1.5">
+                  Custo unitário
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    value={novoProdCusto}
+                    onChange={(e) => setNovoProdCusto(e.target.value)}
+                    className="w-full h-11 bg-slate-50 pl-9 pr-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white font-medium text-sm text-slate-700 transition-all tabular-nums"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Promoção ativa no cardápio */}
+            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <LucideIcons.Tag size={15} className="text-emerald-700 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-800">
+                      Promoção ativa no cardápio
                     </p>
-                  </div>
-
-                  {/* Toggle Ativo no Cardápio */}
-                  <div className="flex items-center justify-between bg-slate-50 px-3.5 py-3 rounded-2xl border border-slate-200/80">
-                    <div className="min-w-0 pr-3">
-                      <p className="text-xs font-semibold text-slate-800">Exibir no cardápio</p>
-                      <p className="text-[11px] text-slate-400 truncate">
-                        Disponível para lançamento nas comandas
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={novoProdAtivo}
-                      onClick={() => setNovoProdAtivo(!novoProdAtivo)}
-                      className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
-                        novoProdAtivo ? 'bg-emerald-600' : 'bg-slate-300'
-                      }`}
-                    >
-                      <div
-                        className={`bg-white w-5 h-5 rounded-full shadow-xs transform transition-transform ${
-                          novoProdAtivo ? 'translate-x-5' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
+                    <p className="text-xs text-slate-400 truncate">
+                      Exibe preço antigo riscado e selo de desconto
+                    </p>
                   </div>
                 </div>
 
-                {/* Coluna Direita (Desktop): Informações Principais e Precificação */}
-                <div className="md:col-span-7 space-y-4">
-                  {/* Nome do Produto */}
-                  <div>
-                    <label className="text-xs font-medium text-slate-600 block mb-1.5">
-                      Nome do produto *
-                    </label>
-                    <input
-                      type="text"
-                      value={novoProdNome}
-                      onChange={e => setNovoProdNome(e.target.value)}
-                      placeholder="Ex: Cerveja Heineken 600ml"
-                      className="w-full h-11 bg-slate-50 px-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white font-semibold uppercase text-slate-800 text-sm transition-all"
-                    />
-                  </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={novoProdEmPromocao}
+                  onClick={() => setNovoProdEmPromocao((prev) => !prev)}
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                    novoProdEmPromocao ? 'bg-emerald-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <div
+                    className={`bg-white w-5 h-5 rounded-full shadow-xs transform transition-transform ${
+                      novoProdEmPromocao ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
 
-                  {/* Categoria e Tamanho */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="text-xs font-medium text-slate-600 block mb-1.5">
-                        Categoria *
-                      </label>
-                      <select
-                        value={categorias.find(c => c.nome.trim().toUpperCase() === novoProdCat.trim().toUpperCase())?.nome ?? novoProdCat}
-                        onChange={e => setNovoProdCat(e.target.value)}
-                        className="w-full h-11 bg-slate-50 px-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white text-xs font-medium uppercase text-slate-800 transition-all"
-                      >
-                        {categorias.length === 0 && (
-                          <option value="" disabled>
-                            Crie uma categoria
-                          </option>
-                        )}
-                        {categorias.map(cat => (
-                          <option key={cat.id} value={cat.nome}>
-                            {cat.nome.toUpperCase()}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-600 block mb-1.5">
-                        Tamanho / Tipo
-                      </label>
-                      <input
-                        type="text"
-                        value={novoProdSubCat}
-                        onChange={e => setNovoProdSubCat(e.target.value)}
-                        placeholder="Ex: 600ml, 6 UNID"
-                        className="w-full h-11 bg-slate-50 px-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white font-medium uppercase text-xs text-slate-800 transition-all"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Preço de Venda e Custo */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="text-xs font-medium text-slate-600 block mb-1.5">
-                        Preço de venda *
-                      </label>
-                      <div className="relative">
-                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
-                          R$
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="0,00"
-                          value={novoProdVenda}
-                          onChange={e => setNovoProdVenda(e.target.value)}
-                          className="w-full h-11 bg-slate-50 pl-9 pr-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white font-semibold text-sm text-emerald-700 transition-all tabular-nums"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-slate-600 block mb-1.5">
-                        Custo unitário
-                      </label>
-                      <div className="relative">
-                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
-                          R$
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="0,00"
-                          value={novoProdCusto}
-                          onChange={e => setNovoProdCusto(e.target.value)}
-                          className="w-full h-11 bg-slate-50 pl-9 pr-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 focus:bg-white font-medium text-sm text-slate-700 transition-all tabular-nums"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Indicador de Margem Estimada */}
-                  {(() => {
+              <div className={`qr-collapse ${novoProdEmPromocao ? 'qr-collapse-open' : ''}`}>
+                <div className="qr-collapse-inner">
+                  {novoProdEmPromocao && (() => {
                     const vendaNum = parseFloat(novoProdVenda.replace(',', '.')) || 0;
-                    const custoNum = parseFloat(novoProdCusto.replace(',', '.')) || 0;
-                    if (vendaNum <= 0) return null;
-                    const lucro = vendaNum - custoNum;
-                    const margemPct = vendaNum > 0 ? Math.round((lucro / vendaNum) * 100) : 0;
+                    const origNum = parseFloat(novoProdPrecoOriginal.replace(',', '.')) || 0;
+                    const valido = origNum > vendaNum && vendaNum > 0;
+                    const pct = valido ? Math.max(1, Math.round(((origNum - vendaNum) / origNum) * 100)) : 0;
+
                     return (
-                      <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-slate-500 font-medium flex items-center gap-1.5">
-                          <LucideIcons.TrendingUp size={14} className="text-emerald-600" />
-                          <span>Lucro bruto unitário</span>
-                        </span>
-                        <div className="flex items-center gap-2 tabular-nums">
-                          <span className={`font-semibold ${lucro >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                            {formatarMoeda(lucro)}
-                          </span>
-                          {custoNum > 0 && (
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                                margemPct >= 0
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200/70'
-                              }`}
-                            >
-                              {margemPct}% margem
+                      <div className="pt-2 border-t border-slate-200/70 space-y-2">
+                        <label className="text-xs font-medium text-slate-600 block">
+                          Preço original sem desconto (De R$)
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <div className="relative flex-1 min-w-36">
+                            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-400">
+                              R$
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="0,00"
+                              value={novoProdPrecoOriginal}
+                              onChange={(e) => setNovoProdPrecoOriginal(e.target.value)}
+                              className="w-full h-10 bg-white pl-9 pr-3.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-emerald-100 focus:border-emerald-600 font-semibold text-sm text-slate-700 transition-all tabular-nums"
+                            />
+                          </div>
+
+                          {valido && (
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-xs font-semibold text-emerald-800 tabular-nums">
+                              -{pct}% OFF · Economia de {formatarMoeda(origNum - vendaNum)}
                             </span>
                           )}
                         </div>
@@ -1822,37 +2061,41 @@ export function Estoque() {
               </div>
             </div>
 
-            <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => !salvandoProduto && setModalNovoProduto(false)}
-                disabled={salvandoProduto}
-                className="h-10 px-5 rounded-xl text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 font-medium text-xs transition-colors disabled:opacity-50 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleSalvarProduto}
-                disabled={salvandoProduto}
-                className="h-10 px-6 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer shadow-xs"
-              >
-                {salvandoProduto ? (
-                  <>
-                    <LucideIcons.Loader2 size={14} className="animate-spin" />
-                    <span>Salvando...</span>
-                  </>
-                ) : (
-                  <>
-                    <LucideIcons.Check size={14} strokeWidth={2.5} />
-                    <span>{editandoId ? 'Salvar alterações' : 'Cadastrar produto'}</span>
-                  </>
-                )}
-              </button>
-            </div>
+            {/* Indicador de Margem Estimada */}
+            {(() => {
+              const vendaNum = parseFloat(novoProdVenda.replace(',', '.')) || 0;
+              const custoNum = parseFloat(novoProdCusto.replace(',', '.')) || 0;
+              if (vendaNum <= 0) return null;
+              const lucro = vendaNum - custoNum;
+              const margemPct = vendaNum > 0 ? Math.round((lucro / vendaNum) * 100) : 0;
+              return (
+                <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-500 font-medium flex items-center gap-1.5">
+                    <LucideIcons.TrendingUp size={14} className="text-emerald-600" />
+                    <span>Lucro bruto unitário</span>
+                  </span>
+                  <div className="flex items-center gap-2 tabular-nums">
+                    <span className={`font-semibold ${lucro >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      {formatarMoeda(lucro)}
+                    </span>
+                    {custoNum > 0 && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                          margemPct >= 0
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200/70'
+                        }`}
+                      >
+                        {margemPct}% margem
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
-      )}
+      </ModalBase>
 
       {/* ========================================================= */}
       {/* MODAL: DETALHES DO PRODUTO E AÇÕES RÁPIDAS DE ESTOQUE     */}
@@ -1931,6 +2174,17 @@ export function Estoque() {
             </div>
 
             <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
+              {produtoDetalhe.descricao && produtoDetalhe.descricao.trim() !== '' && (
+                <div className="rounded-2xl bg-slate-50/80 border border-slate-200/70 p-3 space-y-1">
+                  <span className="text-xs font-semibold text-slate-500 block">
+                    Descrição no cardápio
+                  </span>
+                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                    {produtoDetalhe.descricao}
+                  </p>
+                </div>
+              )}
+
               {/* Resumo unificado de Estoque e Preço */}
               <div className="bg-slate-50 rounded-2xl border border-slate-200/80 grid grid-cols-2 divide-x divide-slate-200/80">
                 <div className="p-3.5">

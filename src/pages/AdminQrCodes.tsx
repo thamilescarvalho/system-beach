@@ -1,9 +1,11 @@
 // src/pages/AdminQrCodes.tsx
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '../components/Header';
+import { GuardaSolOctogono } from '../components/GuardaSolOctogono';
+import { ModalBase } from '../components/ModalBase';
 import { ModalConfirmacao } from '../components/ModalConfirmacao';
 import { NOME_PADRAO_SISTEMA, useAppContext } from '../context/AppContext';
-import type { Mesa, ModoSegurancaQr } from '../types';
+import type { Mesa } from '../types';
 import { ehComandaAvulsa } from '../utils/comandasUtils';
 import {
   baixarPlaquinhaPngMesa,
@@ -12,6 +14,10 @@ import {
   obterUrlCardapioMesa
 } from '../utils/qrcodeMesa';
 import * as LucideIcons from '../utils/lucideIcons';
+
+type FiltroStatusQr = 'todas' | 'ativos' | 'pausados';
+type ProcessandoGlobalTipo = 'lote-ativar' | 'lote-pausar' | 'lote-imprimir';
+type AcaoCardState = { mesaId: number; tipo: 'status' | 'png' | 'imprimir' } | null;
 
 export function AdminQrCodes() {
   const {
@@ -23,24 +29,48 @@ export function AdminQrCodes() {
   } = useAppContext();
 
   const [buscaMesa, setBuscaMesa] = useState<string>('');
+  const [filtroStatus, setFiltroStatus] = useState<FiltroStatusQr>('todas');
+  const [mesaSelecionadaId, setMesaSelecionadaId] = useState<number | null>(null);
   const [imagensQr, setImagensQr] = useState<Record<string, string>>({});
   const [linkCopiadoId, setLinkCopiadoId] = useState<number | null>(null);
-  const [processandoId, setProcessandoId] = useState<number | 'lote' | 'seguranca' | null>(null);
+  const [acaoCard, setAcaoCard] = useState<AcaoCardState>(null);
+  const [processandoGlobal, setProcessandoGlobal] = useState<ProcessandoGlobalTipo | null>(null);
   const [mesaParaRegenerar, setMesaParaRegenerar] = useState<Mesa | null>(null);
   const [toast, setToast] = useState<{ mensagem: string; tipo: 'sucesso' | 'erro' } | null>(null);
 
+  const toastTimerRef = useRef<number | null>(null);
+  const copiaTimerRef = useRef<number | null>(null);
+  const jaNormalizouModoRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (copiaTimerRef.current !== null) window.clearTimeout(copiaTimerRef.current);
+    };
+  }, []);
+
+  // Garante modo aberto sem PIN para qualquer empresa legada
+  useEffect(() => {
+    if (jaNormalizouModoRef.current) return;
+    if (dadosEmpresa?.qr_modo_seguranca === 'codigo_mesa') {
+      jaNormalizouModoRef.current = true;
+      void atualizarModoSegurancaQr('aberto').catch(() => undefined);
+    }
+  }, [dadosEmpresa?.qr_modo_seguranca, atualizarModoSegurancaQr]);
+
   const mostrarToast = (mensagem: string, tipo: 'sucesso' | 'erro' = 'sucesso') => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     setToast({ mensagem, tipo });
-    window.setTimeout(() => setToast(null), 3500);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3500);
   };
 
   const nomeEstabelecimento =
     dadosEmpresa?.nome_exibicao?.trim() ||
     dadosEmpresa?.nome_fantasia?.trim() ||
     NOME_PADRAO_SISTEMA;
-
-  const modoSegurancaAtual: ModoSegurancaQr =
-    dadosEmpresa?.qr_modo_seguranca === 'codigo_mesa' ? 'codigo_mesa' : 'aberto';
 
   const mesasFisicas = useMemo(
     () =>
@@ -57,66 +87,71 @@ export function AdminQrCodes() {
 
   const migracaoPendente = mesasFisicas.length > 0 && mesasComToken.length === 0;
 
+  const contagemAtivos = useMemo(
+    () => mesasFisicas.filter((m) => m.qrAtivo ?? true).length,
+    [mesasFisicas]
+  );
+  const contagemPausados = mesasFisicas.length - contagemAtivos;
+
   const mesasFiltradas = useMemo(() => {
     const termo = buscaMesa.replace(/\D/g, '');
-    if (!termo) return mesasFisicas;
-    return mesasFisicas.filter((m) => String(m.numero).includes(termo));
-  }, [mesasFisicas, buscaMesa]);
+    return mesasFisicas.filter((m) => {
+      const ativo = m.qrAtivo ?? true;
+      if (filtroStatus === 'ativos' && !ativo) return false;
+      if (filtroStatus === 'pausados' && ativo) return false;
+      if (!termo) return true;
+      const numeroPad = String(m.numero).padStart(2, '0');
+      return String(m.numero).includes(termo) || numeroPad.includes(termo);
+    });
+  }, [mesasFisicas, buscaMesa, filtroStatus]);
 
+  const mesaSelecionada = useMemo(
+    () => mesasFisicas.find((m) => m.id === mesaSelecionadaId) ?? null,
+    [mesasFisicas, mesaSelecionadaId]
+  );
+
+  const indiceSelecionado = useMemo(
+    () => mesasFiltradas.findIndex((m) => m.id === mesaSelecionadaId),
+    [mesasFiltradas, mesaSelecionadaId]
+  );
+
+  // Gera QR Code sob demanda apenas para o guarda-sol selecionado
   useEffect(() => {
     let ativo = true;
-    const pendentes = mesasComToken.filter((m) => m.qrToken && !imagensQr[m.qrToken]);
-    if (pendentes.length === 0) return;
+    const tokenAtual = mesaSelecionada?.qrToken;
+    if (!tokenAtual || imagensQr[tokenAtual]) return;
 
-    void Promise.all(
-      pendentes.map(async (mesa) => {
-        if (!mesa.qrToken) return null;
-        const url = obterUrlCardapioMesa(mesa.qrToken);
-        const dataUrl = await gerarDataUrlQrCode(url, 320);
-        return [mesa.qrToken, dataUrl] as const;
+    void gerarDataUrlQrCode(obterUrlCardapioMesa(tokenAtual), 360)
+      .then((dataUrl) => {
+        if (!ativo) return;
+        setImagensQr((prev) => (prev[tokenAtual] ? prev : { ...prev, [tokenAtual]: dataUrl }));
       })
-    ).then((pares) => {
-      if (!ativo) return;
-      setImagensQr((prev) => {
-        const proximo = { ...prev };
-        pares.forEach((par) => {
-          if (par) proximo[par[0]] = par[1];
-        });
-        return proximo;
-      });
-    });
+      .catch(() => undefined);
 
     return () => {
       ativo = false;
     };
-  }, [mesasComToken, imagensQr]);
+  }, [mesaSelecionada?.qrToken, imagensQr]);
 
-  const handleAlterarModoSeguranca = async (modo: ModoSegurancaQr) => {
-    if (modo === modoSegurancaAtual || processandoId) return;
-    setProcessandoId('seguranca');
-    try {
-      await atualizarModoSegurancaQr(modo);
-      mostrarToast(
-        modo === 'codigo_mesa'
-          ? 'Modo seguro ativado: código de 4 dígitos exigido na mesa.'
-          : 'Abertura livre ativada para o cardápio por QR Code.'
-      );
-    } catch (err) {
-      mostrarToast(
-        err instanceof Error ? err.message : 'Erro ao salvar modo de segurança.',
-        'erro'
-      );
-    } finally {
-      setProcessandoId(null);
-    }
+  const ocupadoQualquer = processandoGlobal !== null || acaoCard !== null;
+
+  const navegarMesaSelecionada = (direcao: -1 | 1) => {
+    if (mesasFiltradas.length <= 1 || indiceSelecionado === -1) return;
+    const proximoIndice =
+      (indiceSelecionado + direcao + mesasFiltradas.length) % mesasFiltradas.length;
+    setMesaSelecionadaId(mesasFiltradas[proximoIndice].id);
   };
 
   const handleCopiarLink = async (mesa: Mesa) => {
     if (!mesa.qrToken) return;
     try {
       await navigator.clipboard.writeText(obterUrlCardapioMesa(mesa.qrToken));
+      if (copiaTimerRef.current !== null) window.clearTimeout(copiaTimerRef.current);
       setLinkCopiadoId(mesa.id);
-      window.setTimeout(() => setLinkCopiadoId((atual) => (atual === mesa.id ? null : atual)), 2000);
+      copiaTimerRef.current = window.setTimeout(() => {
+        setLinkCopiadoId((atual) => (atual === mesa.id ? null : atual));
+        copiaTimerRef.current = null;
+      }, 2000);
       mostrarToast(`Link da Mesa ${String(mesa.numero).padStart(2, '0')} copiado.`);
     } catch {
       mostrarToast('Não foi possível copiar o link.', 'erro');
@@ -124,7 +159,8 @@ export function AdminQrCodes() {
   };
 
   const handleBaixarPlaquinha = async (mesa: Mesa) => {
-    if (!mesa.qrToken) return;
+    if (!mesa.qrToken || ocupadoQualquer) return;
+    setAcaoCard({ mesaId: mesa.id, tipo: 'png' });
     try {
       await baixarPlaquinhaPngMesa({
         nomeEstabelecimento,
@@ -137,10 +173,14 @@ export function AdminQrCodes() {
         err instanceof Error ? err.message : 'Erro ao gerar imagem da plaquinha.',
         'erro'
       );
+    } finally {
+      setAcaoCard(null);
     }
   };
 
-  const handleImprimirSelecionadas = async (lista: Mesa[]) => {
+  const handleImprimirSelecionadas = async (lista: Mesa[], mesaIndividualId?: number) => {
+    if (ocupadoQualquer) return;
+
     const validas = lista
       .filter((m): m is Mesa & { qrToken: string } => Boolean(m.qrToken))
       .map((m) => ({ numero: m.numero, qrToken: m.qrToken }));
@@ -148,6 +188,12 @@ export function AdminQrCodes() {
     if (validas.length === 0) {
       mostrarToast('Nenhuma mesa com QR Code disponível para imprimir.', 'erro');
       return;
+    }
+
+    if (mesaIndividualId !== undefined) {
+      setAcaoCard({ mesaId: mesaIndividualId, tipo: 'imprimir' });
+    } else {
+      setProcessandoGlobal('lote-imprimir');
     }
 
     try {
@@ -160,12 +206,15 @@ export function AdminQrCodes() {
         err instanceof Error ? err.message : 'Erro ao abrir impressão das plaquinhas.',
         'erro'
       );
+    } finally {
+      setAcaoCard(null);
+      setProcessandoGlobal(null);
     }
   };
 
   const handleAlternarStatusMesa = async (mesa: Mesa) => {
-    if (processandoId) return;
-    setProcessandoId(mesa.id);
+    if (ocupadoQualquer) return;
+    setAcaoCard({ mesaId: mesa.id, tipo: 'status' });
     try {
       const proximoAtivo = !(mesa.qrAtivo ?? true);
       await alternarQrAtivoMesa(mesa.id, proximoAtivo);
@@ -180,13 +229,13 @@ export function AdminQrCodes() {
         'erro'
       );
     } finally {
-      setProcessandoId(null);
+      setAcaoCard(null);
     }
   };
 
   const handleAlternarTodas = async (ativo: boolean) => {
-    if (processandoId) return;
-    setProcessandoId('lote');
+    if (ocupadoQualquer) return;
+    setProcessandoGlobal(ativo ? 'lote-ativar' : 'lote-pausar');
     try {
       await alternarQrAtivoMesa(null, ativo);
       mostrarToast(ativo ? 'Todos os QR Codes ativados.' : 'Todos os QR Codes pausados.');
@@ -196,14 +245,14 @@ export function AdminQrCodes() {
         'erro'
       );
     } finally {
-      setProcessandoId(null);
+      setProcessandoGlobal(null);
     }
   };
 
   const confirmarRegeneracao = async () => {
-    if (!mesaParaRegenerar) return;
+    if (!mesaParaRegenerar || ocupadoQualquer) return;
     const alvo = mesaParaRegenerar;
-    setProcessandoId(alvo.id);
+    setAcaoCard({ mesaId: alvo.id, tipo: 'status' });
     try {
       await regenerarQrMesa(alvo.id);
       setMesaParaRegenerar(null);
@@ -216,18 +265,38 @@ export function AdminQrCodes() {
         'erro'
       );
     } finally {
-      setProcessandoId(null);
+      setAcaoCard(null);
     }
   };
 
+  const numeroSelecionadoFmt = mesaSelecionada
+    ? String(mesaSelecionada.numero).padStart(2, '0')
+    : '';
+  const qrAtivoSelecionado = mesaSelecionada ? mesaSelecionada.qrAtivo ?? true : true;
+  const urlSelecionada = mesaSelecionada?.qrToken
+    ? obterUrlCardapioMesa(mesaSelecionada.qrToken)
+    : '';
+  const imgSelecionada = mesaSelecionada?.qrToken
+    ? imagensQr[mesaSelecionada.qrToken]
+    : undefined;
+  const carregandoStatusModal = Boolean(
+    mesaSelecionada && acaoCard?.mesaId === mesaSelecionada.id && acaoCard.tipo === 'status'
+  );
+  const carregandoPngModal = Boolean(
+    mesaSelecionada && acaoCard?.mesaId === mesaSelecionada.id && acaoCard.tipo === 'png'
+  );
+  const carregandoImprimirModal = Boolean(
+    mesaSelecionada && acaoCard?.mesaId === mesaSelecionada.id && acaoCard.tipo === 'imprimir'
+  );
+
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-100/70 font-sans text-slate-900">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-slate-50 font-sans text-slate-900">
       <Header />
 
       {toast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 w-full max-w-md flex justify-center pointer-events-none">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 w-full max-w-md flex justify-center pointer-events-none animate-qr-pop">
           <div
-            className={`px-4 py-2.5 rounded-full shadow-lg border text-xs font-medium flex items-center gap-2 ${
+            className={`px-4 py-2.5 rounded-2xl shadow-lg border text-xs font-medium flex items-center gap-2 ${
               toast.tipo === 'sucesso'
                 ? 'bg-slate-900 text-emerald-300 border-slate-800'
                 : 'bg-rose-600 text-white border-rose-500'
@@ -243,8 +312,8 @@ export function AdminQrCodes() {
         </div>
       )}
 
-      <div className="pt-20 md:pt-22 pb-24 md:pb-12 md:pl-18">
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 space-y-4">
+      <div className="pt-safe-20 md:pt-22 pb-safe-28 md:pb-12 md:pl-18">
+        <main className="max-w-6xl mx-auto px-4 sm:px-6 space-y-5">
           {migracaoPendente && (
             <div className="rounded-3xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3">
               <LucideIcons.ShieldAlert size={20} className="text-amber-700 shrink-0 mt-0.5" />
@@ -253,243 +322,219 @@ export function AdminQrCodes() {
                 <p>
                   Aplique a migração{' '}
                   <code className="px-1.5 py-0.5 rounded bg-amber-100 font-mono">
-                    frontend/supabase/migrations/20261202000001_qrcode_autoatendimento.sql
+                    frontend/supabase/migrations/20261203000001_qrcode_sem_pin.sql
                   </code>{' '}
-                  no seu projeto Supabase para gerar os tokens exclusivos de cada mesa e liberar o cardápio público.
+                  no seu projeto Supabase para liberar os QR Codes diretos sem PIN.
                 </p>
               </div>
             </div>
           )}
 
-          {/* Barra superior de segurança e ações em lote */}
-          <section className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs p-4 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Política de abertura por QR Code
-                </p>
-                <div className="inline-flex flex-wrap gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200/70">
+          {/* Barra superior enxuta: Busca, filtros e ações em lote */}
+          <section className="bg-slate-100/75 border border-slate-200/60 rounded-4xl p-1.5">
+            <div className="bg-white rounded-3xl border border-slate-200/60 p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+                <div className="relative w-full sm:max-w-56">
+                  <LucideIcons.Search
+                    size={15}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                  />
+                  <input
+                    type="search"
+                    inputMode="numeric"
+                    value={buscaMesa}
+                    onChange={(e) => setBuscaMesa(e.target.value)}
+                    placeholder="Buscar nº..."
+                    className="w-full h-9 pl-9 pr-8 rounded-full bg-slate-50 border border-slate-200/80 text-sm sm:text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 outline-none transition-colors"
+                  />
+                  {buscaMesa && (
+                    <button
+                      type="button"
+                      onClick={() => setBuscaMesa('')}
+                      aria-label="Limpar busca"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <LucideIcons.X size={13} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                   <button
                     type="button"
-                    disabled={processandoId === 'seguranca' || migracaoPendente}
-                    onClick={() => void handleAlterarModoSeguranca('aberto')}
-                    className={`h-9 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                      modoSegurancaAtual === 'aberto'
-                        ? 'bg-white text-emerald-800 shadow-2xs border border-emerald-200/70'
-                        : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => setFiltroStatus('todas')}
+                    className={`h-8 px-3 rounded-full text-xs font-medium whitespace-nowrap border transition-all duration-150 active:scale-95 cursor-pointer ${
+                      filtroStatus === 'todas'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200/80 hover:bg-slate-50'
                     }`}
                   >
-                    <LucideIcons.Unlock size={13} />
-                    <span>Abertura livre</span>
+                    Todas ({mesasFisicas.length})
                   </button>
+
                   <button
                     type="button"
-                    disabled={processandoId === 'seguranca' || migracaoPendente}
-                    onClick={() => void handleAlterarModoSeguranca('codigo_mesa')}
-                    className={`h-9 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                      modoSegurancaAtual === 'codigo_mesa'
-                        ? 'bg-white text-emerald-800 shadow-2xs border border-emerald-200/70'
-                        : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => setFiltroStatus('ativos')}
+                    className={`h-8 px-3 rounded-full text-xs font-medium whitespace-nowrap border transition-all duration-150 active:scale-95 cursor-pointer ${
+                      filtroStatus === 'ativos'
+                        ? 'bg-emerald-800 text-white border-emerald-800'
+                        : 'bg-white text-slate-600 border-slate-200/80 hover:bg-slate-50'
                     }`}
                   >
-                    <LucideIcons.Lock size={13} />
-                    <span>Exigir código de 4 dígitos</span>
+                    Ativos ({contagemAtivos})
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFiltroStatus('pausados')}
+                    className={`h-8 px-3 rounded-full text-xs font-medium whitespace-nowrap border transition-all duration-150 active:scale-95 cursor-pointer ${
+                      filtroStatus === 'pausados'
+                        ? 'bg-slate-700 text-white border-slate-700'
+                        : 'bg-white text-slate-600 border-slate-200/80 hover:bg-slate-50'
+                    }`}
+                  >
+                    Pausados ({contagemPausados})
                   </button>
                 </div>
-                <p className="text-xs text-slate-500">
-                  {modoSegurancaAtual === 'aberto'
-                    ? 'Clientes podem abrir sua comanda individual direto pelo QR. Entrar em comanda já aberta de terceiros continua exigindo o PIN de 4 dígitos.'
-                    : 'Somente após o garçom abrir a mesa e informar o PIN de 4 dígitos o cliente consegue enviar pedidos.'}
-                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  disabled={mesasComToken.length === 0}
+                  disabled={mesasComToken.length === 0 || ocupadoQualquer}
+                  aria-busy={processandoGlobal === 'lote-imprimir'}
                   onClick={() => void handleImprimirSelecionadas(mesasFiltradas)}
-                  className="h-10 px-4 rounded-full bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors"
+                  className="h-9 px-4 rounded-full bg-emerald-800 hover:bg-emerald-900 active:scale-95 disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all duration-150"
                 >
-                  <LucideIcons.Printer size={14} />
-                  <span>Imprimir todas (A4)</span>
+                  {processandoGlobal === 'lote-imprimir' ? (
+                    <LucideIcons.Loader2 size={14} className="animate-spin shrink-0" />
+                  ) : (
+                    <LucideIcons.Printer size={14} className="shrink-0" />
+                  )}
+                  <span>Imprimir A4</span>
                 </button>
+
                 <button
                   type="button"
-                  disabled={processandoId === 'lote' || migracaoPendente}
+                  disabled={ocupadoQualquer || migracaoPendente}
+                  aria-busy={processandoGlobal === 'lote-ativar'}
                   onClick={() => void handleAlternarTodas(true)}
-                  className="h-10 px-3.5 rounded-full bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-200 text-xs font-medium text-slate-700 cursor-pointer transition-colors"
+                  className="h-9 px-3.5 rounded-full bg-slate-50 hover:bg-slate-100 active:scale-95 disabled:opacity-50 border border-slate-200/80 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-all duration-150"
                 >
-                  Ativar todos
+                  {processandoGlobal === 'lote-ativar' && (
+                    <LucideIcons.Loader2 size={13} className="animate-spin shrink-0" />
+                  )}
+                  <span>Ativar todos</span>
                 </button>
+
                 <button
                   type="button"
-                  disabled={processandoId === 'lote' || migracaoPendente}
+                  disabled={ocupadoQualquer || migracaoPendente}
+                  aria-busy={processandoGlobal === 'lote-pausar'}
                   onClick={() => void handleAlternarTodas(false)}
-                  className="h-10 px-3.5 rounded-full bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-200 text-xs font-medium text-slate-700 cursor-pointer transition-colors"
+                  className="h-9 px-3.5 rounded-full bg-slate-50 hover:bg-slate-100 active:scale-95 disabled:opacity-50 border border-slate-200/80 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-all duration-150"
                 >
-                  Pausar todos
+                  {processandoGlobal === 'lote-pausar' && (
+                    <LucideIcons.Loader2 size={13} className="animate-spin shrink-0" />
+                  )}
+                  <span>Pausar todos</span>
                 </button>
               </div>
             </div>
-
-            <div className="relative max-w-xs">
-              <LucideIcons.Search
-                size={15}
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="search"
-                inputMode="numeric"
-                value={buscaMesa}
-                onChange={(e) => setBuscaMesa(e.target.value)}
-                placeholder="Filtrar por nº da mesa..."
-                className="w-full h-9 pl-9 pr-3 rounded-full bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 outline-none"
-              />
-            </div>
           </section>
 
-          {/* Grade de plaquinhas por mesa */}
+          {/* Mapa em Grade de Guarda-Sóis Octogonais */}
           {mesasFiltradas.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2">
+            <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-3 shadow-2xs">
               <LucideIcons.Umbrella size={26} className="mx-auto text-slate-400" />
-              <p className="text-sm font-medium text-slate-700">Nenhuma mesa encontrada</p>
+              <p className="text-sm font-medium text-slate-700">Nenhum guarda-sol encontrado</p>
+              {(buscaMesa || filtroStatus !== 'todas') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBuscaMesa('');
+                    setFiltroStatus('todas');
+                  }}
+                  className="h-8 px-3.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+                >
+                  Limpar filtros
+                </button>
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5 sm:gap-3.5">
               {mesasFiltradas.map((mesa) => {
                 const numeroFmt = String(mesa.numero).padStart(2, '0');
                 const qrAtivo = mesa.qrAtivo ?? true;
-                const urlMesa = mesa.qrToken ? obterUrlCardapioMesa(mesa.qrToken) : '';
-                const imgQr = mesa.qrToken ? imagensQr[mesa.qrToken] : undefined;
                 const ocupado = mesa.status === 'ocupada';
+                const selecionado = mesaSelecionadaId === mesa.id;
 
                 return (
-                  <article
+                  <button
                     key={mesa.id}
-                    className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs p-4 flex flex-col justify-between gap-4"
+                    type="button"
+                    onClick={() => setMesaSelecionadaId(mesa.id)}
+                    aria-label={`Gerenciar QR Code do Guarda-Sol ${numeroFmt}`}
+                    className={`relative aspect-square rounded-3xl p-2 sm:p-2.5 flex flex-col items-center justify-between border umbrella-tile hover:-translate-y-1 active:scale-90 cursor-pointer group select-none overflow-hidden ${
+                      selecionado
+                        ? 'bg-white border-emerald-500 ring-2 ring-emerald-600 shadow-md'
+                        : qrAtivo
+                          ? 'bg-white border-slate-200/90 hover:border-emerald-300 hover:shadow-md shadow-xs'
+                          : 'bg-slate-50/90 border-slate-200/70 opacity-75 hover:opacity-100 hover:border-slate-300 shadow-2xs'
+                    }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h2 className="text-sm font-semibold text-slate-900">
-                          Mesa / Guarda-Sol {numeroFmt}
-                        </h2>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-medium border ${
-                              qrAtivo
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-slate-100 text-slate-500 border-slate-200'
-                            }`}
-                          >
-                            {qrAtivo ? 'QR Ativo' : 'QR Pausado'}
-                          </span>
-                          {ocupado && mesa.codigoMesa && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold tabular-nums">
-                              PIN {mesa.codigoMesa}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                    {/* Indicadores superiores discretos */}
+                    <div className="w-full flex items-center justify-between px-0.5 relative z-10">
+                      {ocupado ? (
+                        <span
+                          title="Mesa ocupada no momento"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-medium leading-none"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                          <span className="hidden sm:inline">Em uso</span>
+                        </span>
+                      ) : (
+                        <span />
+                      )}
 
-                      <button
-                        type="button"
-                        disabled={!mesa.qrToken || processandoId === mesa.id}
-                        onClick={() => void handleAlternarStatusMesa(mesa)}
-                        title={qrAtivo ? 'Pausar pedidos via QR' : 'Reativar pedidos via QR'}
-                        className={`h-8 px-2.5 rounded-full text-xs font-medium border cursor-pointer transition-colors disabled:opacity-40 ${
-                          qrAtivo
-                            ? 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                            : 'bg-emerald-700 border-emerald-700 text-white hover:bg-emerald-800'
+                      <span
+                        title={qrAtivo ? 'QR Code ativo' : 'QR Code pausado'}
+                        className={`w-2 h-2 rounded-full ${
+                          qrAtivo ? 'bg-emerald-500' : 'bg-slate-300'
+                        }`}
+                      />
+                    </div>
+
+                    {/* Cúpula octogonal com número central */}
+                    <div className="relative flex-1 w-full flex items-center justify-center">
+                      <GuardaSolOctogono
+                        variante={qrAtivo ? 'ativo' : 'pausado'}
+                        selecionado={selecionado}
+                      />
+                      <div
+                        className={`absolute w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/95 border shadow-2xs flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${
+                          qrAtivo ? 'border-emerald-200/90' : 'border-slate-200'
                         }`}
                       >
-                        {qrAtivo ? 'Pausar' : 'Ativar'}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-center p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
-                      {imgQr ? (
-                        <img
-                          src={imgQr}
-                          alt={`QR Code Mesa ${numeroFmt}`}
-                          className={`w-40 h-40 rounded-xl bg-white p-1.5 border border-slate-200/80 ${
-                            qrAtivo ? '' : 'opacity-45 grayscale'
-                          }`}
-                        />
-                      ) : (
-                        <div className="w-40 h-40 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center text-slate-300">
-                          <LucideIcons.QrCode size={42} />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={!mesa.qrToken}
-                        onClick={() => void handleBaixarPlaquinha(mesa)}
-                        className="h-9 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <LucideIcons.Download size={13} />
-                        <span>Baixar PNG</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!mesa.qrToken}
-                        onClick={() => void handleImprimirSelecionadas([mesa])}
-                        className="h-9 px-3 rounded-xl bg-white hover:bg-slate-50 disabled:opacity-40 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <LucideIcons.Printer size={13} />
-                        <span>Imprimir</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!mesa.qrToken}
-                        onClick={() => void handleCopiarLink(mesa)}
-                        className="h-9 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 disabled:opacity-40 border border-slate-200/80 text-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        {linkCopiadoId === mesa.id ? (
-                          <LucideIcons.CopyCheck size={13} className="text-emerald-700" />
-                        ) : (
-                          <LucideIcons.Copy size={13} />
-                        )}
-                        <span>{linkCopiadoId === mesa.id ? 'Copiado' : 'Copiar link'}</span>
-                      </button>
-
-                      <div className="flex items-center gap-1.5">
-                        <a
-                          href={urlMesa || '#'}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-disabled={!urlMesa}
-                          onClick={(e) => {
-                            if (!urlMesa) e.preventDefault();
-                          }}
-                          title="Abrir cardápio da mesa em nova aba"
-                          className={`flex-1 h-9 px-2.5 rounded-xl border border-slate-200/80 text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors ${
-                            urlMesa
-                              ? 'bg-slate-50 hover:bg-slate-100 text-slate-700'
-                              : 'bg-slate-50 text-slate-300 pointer-events-none'
+                        <span
+                          className={`text-base sm:text-lg font-bold tracking-tight tabular-nums leading-none ${
+                            qrAtivo ? 'text-slate-900' : 'text-slate-400'
                           }`}
                         >
-                          <LucideIcons.ExternalLink size={13} />
-                          <span>Testar</span>
-                        </a>
-
-                        <button
-                          type="button"
-                          disabled={!mesa.qrToken || processandoId === mesa.id}
-                          onClick={() => setMesaParaRegenerar(mesa)}
-                          title="Gerar novo QR Code e invalidar a plaquinha antiga"
-                          aria-label={`Regenerar QR Code Mesa ${numeroFmt}`}
-                          className="w-9 h-9 rounded-xl bg-white hover:bg-rose-50 disabled:opacity-40 border border-slate-200/80 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                        >
-                          <LucideIcons.RefreshCw size={13} />
-                        </button>
+                          {numeroFmt}
+                        </span>
                       </div>
                     </div>
-                  </article>
+
+                    {/* Rótulo de status inferior */}
+                    <span
+                      className={`text-xs font-semibold leading-none relative z-10 ${
+                        qrAtivo ? 'text-emerald-700' : 'text-slate-400'
+                      }`}
+                    >
+                      {qrAtivo ? 'Ativo' : 'Pausado'}
+                    </span>
+                  </button>
                 );
               })}
             </div>
@@ -497,14 +542,233 @@ export function AdminQrCodes() {
         </main>
       </div>
 
+      {/* Modal padronizado de gerenciamento do guarda-sol clicado */}
+      <ModalBase
+        aberto={Boolean(mesaSelecionada)}
+        onFechar={() => setMesaSelecionadaId(null)}
+        bloqueado={ocupadoQualquer || Boolean(mesaParaRegenerar)}
+        tamanho="xs"
+        zIndexClass="z-60"
+        titulo={`Guarda-Sol ${numeroSelecionadoFmt}`}
+        subtitulo={
+          mesaSelecionada?.status === 'ocupada'
+            ? 'Mesa ocupada no salão'
+            : 'Mesa livre'
+        }
+        tomIcone="none"
+        icone={
+          <GuardaSolOctogono
+            variante={qrAtivoSelecionado ? 'ativo' : 'pausado'}
+            selecionado
+            tamanho="mini"
+          />
+        }
+        headerActions={
+          mesasFiltradas.length > 1 && indiceSelecionado !== -1 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => navegarMesaSelecionada(-1)}
+                aria-label="Guarda-sol anterior"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors active:scale-90 cursor-pointer"
+              >
+                <LucideIcons.ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => navegarMesaSelecionada(1)}
+                aria-label="Próximo guarda-sol"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors active:scale-90 cursor-pointer"
+              >
+                <LucideIcons.ChevronRight size={16} />
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {mesaSelecionada && (
+          <div className="space-y-3.5">
+            {/* Controle direto de Ativar / Pausar */}
+            <div
+              className={`p-3 rounded-2xl border flex items-center justify-between gap-3 transition-colors ${
+                qrAtivoSelecionado
+                  ? 'bg-emerald-50/70 border-emerald-200/80'
+                  : 'bg-slate-50 border-slate-200/80'
+              }`}
+            >
+              <div className="min-w-0">
+                <p
+                  className={`text-xs font-bold ${
+                    qrAtivoSelecionado ? 'text-emerald-900' : 'text-slate-700'
+                  }`}
+                >
+                  {qrAtivoSelecionado ? 'QR Code Ativo' : 'QR Code Pausado'}
+                </p>
+                <p className="text-xs text-slate-500 truncate">
+                  {qrAtivoSelecionado
+                    ? 'Recebendo pedidos na mesa'
+                    : 'Pedidos pelo QR bloqueados'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={!mesaSelecionada.qrToken || ocupadoQualquer}
+                aria-busy={carregandoStatusModal}
+                onClick={() => void handleAlternarStatusMesa(mesaSelecionada)}
+                className={`h-9 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border cursor-pointer transition-all duration-150 active:scale-95 disabled:opacity-40 shrink-0 ${
+                  qrAtivoSelecionado
+                    ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700'
+                    : 'bg-emerald-700 hover:bg-emerald-800 border-emerald-700 text-white shadow-xs'
+                }`}
+              >
+                {carregandoStatusModal ? (
+                  <LucideIcons.Loader2 size={13} className="animate-spin shrink-0" />
+                ) : qrAtivoSelecionado ? (
+                  <LucideIcons.Power size={13} className="shrink-0" />
+                ) : (
+                  <LucideIcons.Play size={13} className="shrink-0" />
+                )}
+                <span>{qrAtivoSelecionado ? 'Pausar' : 'Ativar'}</span>
+              </button>
+            </div>
+
+            {/* Palco do QR Code com moldura de leitura */}
+            <div className="relative flex items-center justify-center py-4 px-4 rounded-2xl bg-slate-50 border border-slate-200/70">
+              <div className="relative p-2.5">
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-0 w-3.5 h-3.5 border-t-2 border-l-2 border-emerald-500 rounded-tl-md"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 right-0 w-3.5 h-3.5 border-t-2 border-r-2 border-emerald-500 rounded-tr-md"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-0 w-3.5 h-3.5 border-b-2 border-l-2 border-emerald-500 rounded-bl-md"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 right-0 w-3.5 h-3.5 border-b-2 border-r-2 border-emerald-500 rounded-br-md"
+                />
+
+                {imgSelecionada ? (
+                  <img
+                    src={imgSelecionada}
+                    alt={`QR Code Guarda-Sol ${numeroSelecionadoFmt}`}
+                    className={`w-40 h-40 rounded-xl bg-white p-1.5 border border-slate-200/80 shadow-2xs transition-all duration-200 animate-qr-pop ${
+                      qrAtivoSelecionado ? '' : 'opacity-45 grayscale'
+                    }`}
+                  />
+                ) : (
+                  <div className="w-40 h-40 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center text-slate-400">
+                    {mesaSelecionada.qrToken ? (
+                      <LucideIcons.Loader2 size={26} className="animate-spin" />
+                    ) : (
+                      <LucideIcons.QrCode size={34} className="text-slate-300" />
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Ações de plaquinha e teste */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={!mesaSelecionada.qrToken || ocupadoQualquer}
+                aria-busy={carregandoPngModal}
+                onClick={() => void handleBaixarPlaquinha(mesaSelecionada)}
+                className="h-10 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-150"
+              >
+                {carregandoPngModal ? (
+                  <LucideIcons.Loader2 size={14} className="animate-spin shrink-0" />
+                ) : (
+                  <LucideIcons.Download size={14} className="shrink-0" />
+                )}
+                <span>Baixar PNG</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!mesaSelecionada.qrToken || ocupadoQualquer}
+                aria-busy={carregandoImprimirModal}
+                onClick={() =>
+                  void handleImprimirSelecionadas([mesaSelecionada], mesaSelecionada.id)
+                }
+                className="h-10 px-3 rounded-xl bg-white hover:bg-slate-50 active:scale-95 disabled:opacity-40 border border-slate-200 text-slate-800 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-150"
+              >
+                {carregandoImprimirModal ? (
+                  <LucideIcons.Loader2 size={14} className="animate-spin shrink-0" />
+                ) : (
+                  <LucideIcons.Printer size={14} className="shrink-0" />
+                )}
+                <span>Imprimir</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!mesaSelecionada.qrToken}
+                onClick={() => void handleCopiarLink(mesaSelecionada)}
+                className={`h-10 px-3 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-150 active:scale-95 disabled:opacity-40 ${
+                  linkCopiadoId === mesaSelecionada.id
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-700'
+                }`}
+              >
+                {linkCopiadoId === mesaSelecionada.id ? (
+                  <LucideIcons.CopyCheck size={14} className="text-emerald-700 shrink-0" />
+                ) : (
+                  <LucideIcons.Copy size={14} className="shrink-0" />
+                )}
+                <span>{linkCopiadoId === mesaSelecionada.id ? 'Copiado!' : 'Copiar link'}</span>
+              </button>
+
+              <a
+                href={urlSelecionada || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-disabled={!urlSelecionada}
+                onClick={(e) => {
+                  if (!urlSelecionada) e.preventDefault();
+                }}
+                className={`h-10 px-3 rounded-xl border border-slate-200/80 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-all duration-150 active:scale-95 ${
+                  urlSelecionada
+                    ? 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+                    : 'bg-slate-50 text-slate-300 pointer-events-none'
+                }`}
+              >
+                <LucideIcons.ExternalLink size={14} className="shrink-0" />
+                <span>Testar cardápio</span>
+              </a>
+            </div>
+
+            <button
+              type="button"
+              disabled={!mesaSelecionada.qrToken || ocupadoQualquer}
+              onClick={() => setMesaParaRegenerar(mesaSelecionada)}
+              className="w-full py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-rose-600 hover:bg-rose-50/70 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+            >
+              <LucideIcons.RefreshCw size={13} />
+              <span>Gerar novo código QR (invalidar antigo)</span>
+            </button>
+          </div>
+        )}
+      </ModalBase>
+
       <ModalConfirmacao
         aberto={Boolean(mesaParaRegenerar)}
-        titulo={`Regenerar QR da Mesa ${String(mesaParaRegenerar?.numero ?? '').padStart(2, '0')}?`}
+        titulo={`Regenerar QR do Guarda-Sol ${String(mesaParaRegenerar?.numero ?? '').padStart(2, '0')}?`}
         descricao="A plaquinha física antiga deixará de funcionar imediatamente e qualquer comanda vinculada por QR nesta mesa precisará escanear o novo código."
         textoConfirmar="Gerar novo QR Code"
         textoCancelar="Cancelar"
         tipo="aviso"
-        carregando={Boolean(mesaParaRegenerar && processandoId === mesaParaRegenerar.id)}
+        carregando={Boolean(
+          mesaParaRegenerar &&
+            acaoCard?.mesaId === mesaParaRegenerar.id &&
+            acaoCard.tipo === 'status'
+        )}
         onConfirmar={confirmarRegeneracao}
         onCancelar={() => setMesaParaRegenerar(null)}
       />

@@ -70,6 +70,11 @@ interface DBProduto {
   nome: string;
   categoria: string;
   subcategoria?: string;
+  descricao?: string | null;
+  imagens_extras?: string[] | null;
+  preco_original?: number | null;
+  serve_pessoas?: number | null;
+  destaque_tag?: string | null;
   setor?: SetorProducao | null;
   imagem_url?: string;
   preco: number;
@@ -165,6 +170,49 @@ function salvarSetorProdutoLocal(eid: string | undefined, produtoId: number, set
     const raw = localStorage.getItem(chave);
     const mapa = raw ? (JSON.parse(raw) as Record<string, SetorProducao>) : {};
     mapa[String(produtoId)] = setor;
+    localStorage.setItem(chave, JSON.stringify(mapa));
+  } catch {
+    // Ignora erro de storage local
+  }
+}
+
+interface MetaProdutoLocal {
+  descricao?: string;
+  imagens_extras?: string[];
+  preco_original?: number | null;
+  serve_pessoas?: number | null;
+  destaque_tag?: string | null;
+}
+
+function lerMetaProdutoLocal(
+  eid: string | undefined,
+  produtoId: number
+): MetaProdutoLocal | undefined {
+  if (!eid) return undefined;
+  try {
+    const raw = localStorage.getItem(`tsystem_meta_produtos_${eid}`);
+    if (!raw) return undefined;
+    const mapa = JSON.parse(raw) as Record<string, MetaProdutoLocal>;
+    return mapa[String(produtoId)];
+  } catch {
+    return undefined;
+  }
+}
+
+function salvarMetaProdutoLocal(
+  eid: string | undefined,
+  produtoId: number,
+  meta: MetaProdutoLocal
+) {
+  if (!eid) return;
+  try {
+    const chave = `tsystem_meta_produtos_${eid}`;
+    const raw = localStorage.getItem(chave);
+    const mapa = raw ? (JSON.parse(raw) as Record<string, MetaProdutoLocal>) : {};
+    mapa[String(produtoId)] = {
+      ...(mapa[String(produtoId)] || {}),
+      ...meta
+    };
     localStorage.setItem(chave, JSON.stringify(mapa));
   } catch {
     // Ignora erro de storage local
@@ -267,11 +315,33 @@ function mapearMesaDB(m: DBMesa): Mesa {
 
 function mapearProdutoDB(p: DBProduto, eid?: string): Produto {
   const setorBanco = p.setor === 'bar' || p.setor === 'cozinha' ? p.setor : undefined;
+  const metaLocal = lerMetaProdutoLocal(eid ?? p.empresa_id, p.id);
+  const descricao =
+    p.descricao !== undefined ? p.descricao || undefined : metaLocal?.descricao;
+  const imagensExtras = Array.isArray(p.imagens_extras)
+    ? p.imagens_extras.filter((u): u is string => typeof u === 'string' && u.trim() !== '')
+    : metaLocal?.imagens_extras;
+  const precoOriginal =
+    p.preco_original !== undefined
+      ? p.preco_original !== null
+        ? Number(p.preco_original)
+        : null
+      : (metaLocal?.preco_original ?? null);
+  const servePessoas =
+    p.serve_pessoas !== undefined ? p.serve_pessoas : (metaLocal?.serve_pessoas ?? null);
+  const destaqueTag =
+    p.destaque_tag !== undefined ? p.destaque_tag : (metaLocal?.destaque_tag ?? null);
+
   return {
     id: p.id,
     nome: p.nome,
     categoria: p.categoria,
     subcategoria: p.subcategoria,
+    descricao,
+    imagens_extras: imagensExtras,
+    preco_original: precoOriginal,
+    serve_pessoas: servePessoas,
+    destaque_tag: destaqueTag,
     setor: setorBanco ?? lerSetorProdutoLocal(eid ?? p.empresa_id, p.id),
     imagem_url: p.imagem_url,
     preco: Number(p.preco),
@@ -1634,6 +1704,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const categoriaNormalizada = novo.categoria.trim().toUpperCase();
     const subcategoriaNormalizada = novo.subcategoria ? novo.subcategoria.trim().toUpperCase() : novo.subcategoria;
     const setorNormalizado: SetorProducao = novo.setor === 'cozinha' ? 'cozinha' : 'bar';
+    const descricaoLimpa = novo.descricao !== undefined ? novo.descricao.trim() : '';
+    const imagensExtrasLimpas = Array.isArray(novo.imagens_extras)
+      ? novo.imagens_extras
+          .map((u) => u.trim())
+          .filter(Boolean)
+          .slice(0, 2)
+      : [];
+    const precoOriginalLimpo =
+      typeof novo.preco_original === 'number' &&
+      Number.isFinite(novo.preco_original) &&
+      novo.preco_original > novo.preco
+        ? novo.preco_original
+        : null;
+    const servePessoasLimpo =
+      typeof novo.serve_pessoas === 'number' &&
+      Number.isFinite(novo.serve_pessoas) &&
+      novo.serve_pessoas >= 1 &&
+      novo.serve_pessoas <= 20
+        ? Math.round(novo.serve_pessoas)
+        : null;
+    const destaqueTagLimpo = novo.destaque_tag ? novo.destaque_tag.trim() : null;
 
     const payloadBase = {
       nome: nomeNormalizado,
@@ -1647,11 +1738,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
       empresa_id: eid
     };
 
+    const payloadComSetor = {
+      ...payloadBase,
+      setor: setorNormalizado
+    };
+
+    const payloadRico = {
+      ...payloadComSetor,
+      descricao: descricaoLimpa || null,
+      imagens_extras: imagensExtrasLimpas,
+      preco_original: precoOriginalLimpo,
+      serve_pessoas: servePessoasLimpo,
+      destaque_tag: destaqueTagLimpo
+    };
+
     let resInsert = await supabase
       .from('produtos')
-      .insert([{ ...payloadBase, setor: setorNormalizado }])
+      .insert([payloadRico])
       .select('id')
       .single();
+
+    if (
+      resInsert.error &&
+      (erroColunaOuFuncaoAusente(resInsert.error, 'descricao') ||
+        erroColunaOuFuncaoAusente(resInsert.error, 'preco_original') ||
+        erroColunaOuFuncaoAusente(resInsert.error, 'imagens_extras'))
+    ) {
+      resInsert = await supabase
+        .from('produtos')
+        .insert([payloadComSetor])
+        .select('id')
+        .single();
+    }
 
     if (resInsert.error && erroColunaOuFuncaoAusente(resInsert.error, 'setor')) {
       resInsert = await supabase
@@ -1664,6 +1782,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     garantirSucesso(resInsert.error, 'Erro ao cadastrar produto. Verifique sua conexão.');
     if (resInsert.data?.id) {
       salvarSetorProdutoLocal(eid, resInsert.data.id, setorNormalizado);
+      salvarMetaProdutoLocal(eid, resInsert.data.id, {
+        descricao: descricaoLimpa || undefined,
+        imagens_extras: imagensExtrasLimpas,
+        preco_original: precoOriginalLimpo,
+        serve_pessoas: servePessoasLimpo,
+        destaque_tag: destaqueTagLimpo
+      });
     }
     await registrarAuditoria('CRIACAO', 'PRODUTO', `Produto '${nomeNormalizado}' adicionado ao catálogo.`);
     await recarregarTabela('produtos');
@@ -1671,6 +1796,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const editarProduto = async (id: number, atualizacao: Partial<Produto>) => {
     const eid = obterEmpresaId();
+    const produtoAtual = produtos.find((x) => x.id === id);
+    const precoReferencia = atualizacao.preco ?? produtoAtual?.preco ?? 0;
+
     const payloadBase = {
       nome: atualizacao.nome !== undefined ? atualizacao.nome.trim().toUpperCase() : undefined,
       categoria: atualizacao.categoria !== undefined ? atualizacao.categoria.trim().toUpperCase() : undefined,
@@ -1687,11 +1815,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ? { ...payloadBase, setor: atualizacao.setor }
       : payloadBase;
 
+    const camposRicos: Record<string, unknown> = {};
+    const metaLocalAtualizar: MetaProdutoLocal = {};
+
+    if (atualizacao.descricao !== undefined) {
+      const desc = atualizacao.descricao.trim();
+      camposRicos.descricao = desc || null;
+      metaLocalAtualizar.descricao = desc || undefined;
+    }
+    if (atualizacao.imagens_extras !== undefined) {
+      const imgs = atualizacao.imagens_extras
+        .map((u) => u.trim())
+        .filter(Boolean)
+        .slice(0, 2);
+      camposRicos.imagens_extras = imgs;
+      metaLocalAtualizar.imagens_extras = imgs;
+    }
+    if (atualizacao.preco_original !== undefined) {
+      const precoOrig =
+        typeof atualizacao.preco_original === 'number' &&
+        Number.isFinite(atualizacao.preco_original) &&
+        atualizacao.preco_original > precoReferencia
+          ? atualizacao.preco_original
+          : null;
+      camposRicos.preco_original = precoOrig;
+      metaLocalAtualizar.preco_original = precoOrig;
+    }
+    if (atualizacao.serve_pessoas !== undefined) {
+      const serve =
+        typeof atualizacao.serve_pessoas === 'number' &&
+        Number.isFinite(atualizacao.serve_pessoas) &&
+        atualizacao.serve_pessoas >= 1 &&
+        atualizacao.serve_pessoas <= 20
+          ? Math.round(atualizacao.serve_pessoas)
+          : null;
+      camposRicos.serve_pessoas = serve;
+      metaLocalAtualizar.serve_pessoas = serve;
+    }
+    if (atualizacao.destaque_tag !== undefined) {
+      const tag = atualizacao.destaque_tag ? atualizacao.destaque_tag.trim() : null;
+      camposRicos.destaque_tag = tag;
+      metaLocalAtualizar.destaque_tag = tag;
+    }
+
+    const temCamposRicos = Object.keys(camposRicos).length > 0;
+    const payloadRico = temCamposRicos ? { ...payloadComSetor, ...camposRicos } : payloadComSetor;
+
     let { error } = await supabase
       .from('produtos')
-      .update(payloadComSetor)
+      .update(payloadRico)
       .eq('id', id)
       .eq('empresa_id', eid);
+
+    if (
+      error &&
+      temCamposRicos &&
+      (erroColunaOuFuncaoAusente(error, 'descricao') ||
+        erroColunaOuFuncaoAusente(error, 'preco_original') ||
+        erroColunaOuFuncaoAusente(error, 'imagens_extras'))
+    ) {
+      const retryRico = await supabase
+        .from('produtos')
+        .update(payloadComSetor)
+        .eq('id', id)
+        .eq('empresa_id', eid);
+      error = retryRico.error;
+    }
 
     if (error && atualizacao.setor !== undefined && erroColunaOuFuncaoAusente(error, 'setor')) {
       const retry = await supabase
@@ -1703,6 +1892,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     garantirSucesso(error, 'Erro ao atualizar produto. Verifique sua conexão.');
+
+    if (temCamposRicos) {
+      salvarMetaProdutoLocal(eid, id, metaLocalAtualizar);
+    }
 
     if (atualizacao.setor !== undefined) {
       salvarSetorProdutoLocal(eid, id, atualizacao.setor);

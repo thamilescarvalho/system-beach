@@ -16,6 +16,11 @@ export interface Produto {
   preco: number;
   categoria: string;
   subcategoria?: string;
+  descricao?: string;
+  imagens_extras?: string[];
+  preco_original?: number | null;
+  serve_pessoas?: number | null;
+  destaque_tag?: string | null;
   setor?: SetorProducao;
   imagem_url?: string;
   estoque?: number;

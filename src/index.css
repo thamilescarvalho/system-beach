@@ -348,6 +348,49 @@ html {
   will-change: transform, opacity;
 }
 
+.qr-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 240ms var(--ease-fluid), opacity 180ms ease;
+}
+
+.qr-collapse-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.qr-collapse-inner {
+  overflow: hidden;
+}
+
+@keyframes float-slow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.animate-float-slow {
+  animation: float-slow 5.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.umbrella-tile {
+  transition:
+    transform 220ms var(--ease-spring),
+    border-color 180ms ease,
+    box-shadow 200ms ease,
+    background-color 180ms ease;
+}
+
+.modal-panel-base {
+  max-height: 86dvh;
+}
+
 /* Respeito nativo a preferência de movimento reduzido (Acessibilidade WCAG) */
 @media (prefers-reduced-motion: reduce) {
   .dock-motion,
@@ -361,7 +404,10 @@ html {
   .animate-qr-sheet,
   .animate-qr-pop,
   .animate-qr-stage,
-  .animate-qr-modal {
+  .animate-qr-modal,
+  .qr-collapse,
+  .animate-float-slow,
+  .umbrella-tile {
     transition-duration: 120ms !important;
     animation: none !important;
   }

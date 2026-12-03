@@ -2,6 +2,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Header } from '../components/Header';
+import { ModalDetalheProduto } from '../components/ModalDetalheProduto';
 import { useAppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import { imprimirCupomTermico } from '../utils/impressoraTermica';
 import {
@@ -393,6 +394,7 @@ export function Comanda() {
   const [categoriaAtiva, setCategoriaAtiva] = useState<string | null>(null);
   const [subcategoriaAtiva, setSubcategoriaAtiva] = useState<string | null>(null);
   const [buscaCardapio, setBuscaCardapio] = useState('');
+  const [produtoDetalheGarcom, setProdutoDetalheGarcom] = useState<Produto | null>(null);
   const [mostrarItens, setMostrarItens] = useState(false);
   const [statusSalvo, setStatusSalvo] = useState(false);
 
@@ -1016,6 +1018,78 @@ export function Comanda() {
     itensPedidos
   );
 
+  const obterDisponivelGarcom = (produto: Produto): number | null => {
+    if (produto.estoque === undefined || produto.estoque === null) return null;
+    const qtdJaSalvaNaMesa = (mesaAtual?.itens || [])
+      .filter((i) => i.produto.id === produto.id)
+      .reduce((acc, i) => acc + i.quantidade, 0);
+    const qtdTotalNaMesa = itensPedidos
+      .filter((i) => i.produto.id === produto.id)
+      .reduce((acc, i) => acc + i.quantidade, 0);
+    const qtdAdicionalNaoSalva = Math.max(0, qtdTotalNaMesa - qtdJaSalvaNaMesa);
+    return Math.max(0, produto.estoque - qtdAdicionalNaoSalva);
+  };
+
+  const adicionarProdutoDetalhadoGarcom = (
+    produto: Produto,
+    quantidade: number,
+    observacao: string
+  ) => {
+    if (modoVisaoGeralAtivo) {
+      setProdutoDetalheGarcom(null);
+      setComandaListaExpandidaId(subcomandaAtiva.id);
+      setBuscaListaComandas('');
+      setModalListaComandasAberto(true);
+      dispararToast('Selecione em qual comanda deseja lançar o item', 'alerta');
+      return;
+    }
+
+    const disponivel = obterDisponivelGarcom(produto);
+    if (disponivel !== null && quantidade > disponivel) {
+      dispararToast(
+        `Sem estoque! Restam ${disponivel} un. de ${produto.nome.toUpperCase()}.`,
+        'alerta'
+      );
+      return;
+    }
+
+    const alvoComandaId = subcomandaAtiva.id;
+    const obsLimpa = observacao.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 140);
+
+    setItensPedidos((prev) => {
+      const idxExistente = prev.findIndex((item) => {
+        if (item.produto.id !== produto.id) return false;
+        if ((item.comandaId || COMANDA_ID_PADRAO) !== alvoComandaId) return false;
+        return (item.observacao || '') === obsLimpa;
+      });
+
+      if (idxExistente !== -1) {
+        return prev.map((item, idx) =>
+          idx === idxExistente
+            ? { ...item, quantidade: item.quantidade + quantidade }
+            : item
+        );
+      }
+
+      return [
+        ...prev,
+        {
+          id: `item_ui_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          produto,
+          quantidade,
+          observacao: obsLimpa || undefined,
+          statusCozinha: 'pendente',
+          comandaId: subcomandaAtiva.id,
+          numeroComanda: subcomandaAtiva.numeroComanda,
+          nomeClienteComanda: subcomandaAtiva.nomeCliente
+        }
+      ];
+    });
+
+    setProdutoDetalheGarcom(null);
+    dispararToast(`+${quantidade}x ${produto.nome.toUpperCase()} adicionado`);
+  };
+
   const renderizarCardProduto = (produto: Produto) => {
     const estaEsgotado = produto.estoque !== undefined && produto.estoque <= 0;
     const catNome = extrairNomeCategoria(produto.categoria);
@@ -1024,17 +1098,38 @@ export function Comanda() {
           .filter((i) => i.produto.id === produto.id)
           .reduce((acc, i) => acc + i.quantidade, 0)
       : itensDaSubcomandaAtiva.find((i) => i.produto.id === produto.id)?.quantidade || 0;
+    const precoOriginal =
+      typeof produto.preco_original === 'number' && produto.preco_original > produto.preco
+        ? produto.preco_original
+        : null;
+    const temPromocao = precoOriginal !== null;
+    const descontoPct =
+      precoOriginal && precoOriginal > 0
+        ? Math.max(1, Math.round(((precoOriginal - produto.preco) / precoOriginal) * 100))
+        : 0;
+    const temDetalhesExtras = Boolean(
+      (produto.descricao && produto.descricao.trim() !== '') ||
+        (produto.imagens_extras && produto.imagens_extras.length > 0) ||
+        produto.serve_pessoas ||
+        produto.destaque_tag
+    );
 
     return (
-      <button
+      <article
         key={produto.id}
-        type="button"
-        onClick={() => !estaEsgotado && manipularProduto(produto, 'mais')}
-        disabled={estaEsgotado}
-        className={`group relative flex flex-col justify-between p-2 sm:p-2.5 rounded-4xl border text-left font-sans transition-all duration-200 ${
+        role="button"
+        tabIndex={0}
+        onClick={() => setProdutoDetalheGarcom(produto)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setProdutoDetalheGarcom(produto);
+          }
+        }}
+        className={`group relative flex flex-col justify-between p-2 sm:p-2.5 rounded-4xl border text-left font-sans transition-all duration-200 cursor-pointer ${
           estaEsgotado
-            ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
-            : 'bg-white border-slate-200/80 shadow-2xs hover:shadow-md hover:border-slate-300 active:scale-[0.98] cursor-pointer'
+            ? 'bg-slate-50 border-slate-200 opacity-70 hover:opacity-90'
+            : 'bg-white border-slate-200/80 shadow-2xs hover:shadow-md hover:border-emerald-300 active:scale-95'
         }`}
       >
         {/* FOTO EM DESTAQUE */}
@@ -1058,14 +1153,29 @@ export function Comanda() {
             </div>
           )}
 
+          {temPromocao && !estaEsgotado && (
+            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-700 text-white text-xs font-bold shadow-xs leading-none">
+              -{descontoPct}%
+            </span>
+          )}
+
           {qtdNaMesa > 0 && !estaEsgotado && (
-            <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-emerald-900/90 backdrop-blur-xs text-white text-[10px] font-semibold tabular-nums shadow-xs">
+            <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-emerald-900/90 backdrop-blur-xs text-white text-xs font-semibold tabular-nums shadow-xs">
               {qtdNaMesa}x
             </span>
           )}
 
+          {temDetalhesExtras && !estaEsgotado && (
+            <span
+              title="Toque para ver descrição e fotos"
+              className="absolute bottom-2 left-2 w-6 h-6 rounded-full bg-white/90 border border-slate-200/80 text-emerald-700 shadow-2xs flex items-center justify-center"
+            >
+              <LucideIcons.Info size={12} />
+            </span>
+          )}
+
           {estaEsgotado && (
-            <span className="absolute inset-x-2 bottom-2 text-center text-[9px] bg-rose-50/95 border border-rose-200/80 text-rose-500 px-2 py-1 rounded-full font-semibold uppercase tracking-wider backdrop-blur-xs">
+            <span className="absolute inset-x-2 bottom-2 text-center text-xs bg-rose-50/95 border border-rose-200/80 text-rose-600 px-2 py-1 rounded-full font-semibold uppercase tracking-wider backdrop-blur-xs">
               Esgotado
             </span>
           )}
@@ -1074,7 +1184,7 @@ export function Comanda() {
         {/* NOME DO PRODUTO */}
         <div className="px-1 pt-2 pb-1 flex-1 flex flex-col justify-start select-none">
           <p
-            className={`text-[11px] sm:text-xs font-medium tracking-tight uppercase leading-snug line-clamp-2 min-h-8 ${
+            className={`text-xs font-medium tracking-tight uppercase leading-snug line-clamp-2 min-h-8 ${
               estaEsgotado ? 'text-slate-400 line-through' : 'text-slate-700'
             }`}
           >
@@ -1082,14 +1192,25 @@ export function Comanda() {
           </p>
         </div>
 
-        {/* BARRA INFERIOR COMPACTA SLATE-100 */}
+        {/* BARRA INFERIOR COMPACTA COM AÇÃO RÁPIDA +1 */}
         <div className="mt-1 w-full p-1.5 pl-2.5 rounded-3xl bg-slate-100 border border-slate-200/70 flex items-center justify-between gap-1.5 select-none">
           <div className="min-w-0 flex flex-col">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-400 tabular-nums leading-none">
-              {formatarMoeda(produto.preco)}
-            </span>
+            <div className="flex items-baseline gap-1 min-w-0">
+              <span
+                className={`text-xs font-semibold tabular-nums leading-none ${
+                  temPromocao ? 'text-emerald-800' : 'text-slate-600'
+                }`}
+              >
+                {formatarMoeda(produto.preco)}
+              </span>
+              {temPromocao && precoOriginal !== null && (
+                <span className="text-xs text-slate-400 line-through tabular-nums truncate leading-none">
+                  {formatarMoeda(precoOriginal)}
+                </span>
+              )}
+            </div>
             <span
-              className={`text-[9px] font-medium uppercase tracking-wide truncate block mt-0.5 ${
+              className={`text-xs font-medium uppercase tracking-wide truncate block mt-0.5 ${
                 estaEsgotado ? 'text-rose-400' : 'text-slate-400'
               }`}
             >
@@ -1097,11 +1218,18 @@ export function Comanda() {
             </span>
           </div>
 
-          <div
+          <button
+            type="button"
+            disabled={estaEsgotado}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!estaEsgotado) manipularProduto(produto, 'mais');
+            }}
+            aria-label={`Lançar +1 ${produto.nome}`}
             className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-all shadow-2xs ${
               estaEsgotado
-                ? 'bg-slate-200/70 text-slate-400 border border-slate-200'
-                : 'bg-white border border-slate-200/90 text-slate-400 group-hover:text-slate-600 group-hover:border-slate-300 group-hover:scale-105'
+                ? 'bg-slate-200/70 text-slate-400 border border-slate-200 cursor-not-allowed'
+                : 'bg-white border border-slate-200/90 text-slate-600 hover:text-emerald-800 hover:border-emerald-300 hover:scale-105 active:scale-90 cursor-pointer'
             }`}
           >
             {estaEsgotado ? (
@@ -1109,9 +1237,9 @@ export function Comanda() {
             ) : (
               <LucideIcons.Plus size={14} strokeWidth={2} />
             )}
-          </div>
+          </button>
         </div>
-      </button>
+      </article>
     );
   };
 
@@ -1326,16 +1454,6 @@ export function Comanda() {
                     />
                   )}
                 </div>
-
-                {mesaAtual?.status === 'ocupada' && !infoLocal.isAvulsa && mesaAtual.codigoMesa && (
-                  <span
-                    title="Código de 4 dígitos para o cliente vincular comanda via QR Code"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-50 border border-emerald-200/80 text-xs font-semibold text-emerald-800 tabular-nums shrink-0"
-                  >
-                    <LucideIcons.QrCode size={12} strokeWidth={2} />
-                    <span>{mesaAtual.codigoMesa}</span>
-                  </span>
-                )}
 
                 <button
                   type="button"
@@ -2972,6 +3090,26 @@ export function Comanda() {
           </div>
         </div>
       )}
+      {/* Modal Padronizado: Detalhes do Produto para Garçom */}
+      <ModalDetalheProduto
+        modo="garcom"
+        produto={produtoDetalheGarcom}
+        aberto={Boolean(produtoDetalheGarcom)}
+        onFechar={() => setProdutoDetalheGarcom(null)}
+        subtituloContexto={
+          modoVisaoGeralAtivo
+            ? formatarIdentificacaoLocal(numeroMesaAtual).rotulo
+            : `Lançar em: ${
+                subcomandaAtiva.nomeCliente ||
+                formatarIdentificacaoLocal(numeroMesaAtual).rotulo
+              }`
+        }
+        disponivelParaAdicionar={
+          produtoDetalheGarcom ? obterDisponivelGarcom(produtoDetalheGarcom) : null
+        }
+        categorias={categorias}
+        onConfirmar={adicionarProdutoDetalhadoGarcom}
+      />
     </div>
   );
 }

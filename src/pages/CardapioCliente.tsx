@@ -1,6 +1,8 @@
 // src/pages/CardapioCliente.tsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { ModalBase } from '../components/ModalBase';
+import { ModalDetalheProduto } from '../components/ModalDetalheProduto';
 import { supabase } from '../lib/supabase';
 import type { Categoria, ItemComanda, Produto } from '../types';
 import {
@@ -21,16 +23,16 @@ interface DadosCardapioPublico {
   erro?: string;
   estabelecimento?: string;
   numero_mesa?: number;
+  qr_sem_pin?: boolean;
   mesa?: {
     numero: number;
     status: 'livre' | 'ocupada';
-    exige_codigo_abertura: boolean;
+    exige_codigo_abertura?: boolean;
   };
   categorias?: Categoria[];
   produtos?: Produto[];
   comandas_mesa?: ComandaMesaPublica[];
   meus_itens?: ItemComanda[];
-  codigo_mesa_compartilhavel?: string | null;
 }
 
 interface ItemSacola {
@@ -43,8 +45,9 @@ interface ItemSacola {
 interface ComandaRascunho {
   nomeCliente: string;
   numeroComanda: string;
-  codigoMesa: string;
 }
+
+type FiltroStatusPedido = 'todos' | 'pronto' | 'preparo' | 'pendente' | 'entregue';
 
 interface SlideCampanhaCardapio {
   id: string;
@@ -104,109 +107,101 @@ function FundoAtmosferico5D() {
   );
 }
 
-function CenaHeroPraia5D() {
+function obterIniciaisCliente(nome: string): string {
+  const partes = (nome || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (partes.length === 0) return 'CM';
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+  return `${partes[0][0]}${partes[partes.length - 1][0]}`.toUpperCase();
+}
+
+function IlustracaoBoasVindasPraia() {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden select-none">
-      {/* Grade arquitetônica sutil */}
+      {/* Brilho solar suave */}
       <svg
-        viewBox="0 0 480 220"
+        viewBox="0 0 480 240"
         preserveAspectRatio="xMidYMid slice"
-        className="absolute inset-0 w-full h-full text-slate-300/45"
+        className="absolute inset-0 w-full h-full"
         fill="none"
       >
-        <defs>
-          <pattern id="qr-hero-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-            <path d="M 32 0 L 0 0 0 32" stroke="currentColor" strokeWidth="0.6" />
-          </pattern>
-        </defs>
-        <rect width="480" height="220" fill="url(#qr-hero-grid)" />
-        {/* Ondas topográficas na base do hero */}
+        <circle cx="378" cy="48" r="46" className="fill-amber-200/40" />
+        <circle cx="378" cy="48" r="68" className="stroke-amber-300/35" strokeWidth="1" strokeDasharray="4 5" />
+
+        {/* Ondas suaves de areia e mar */}
         <path
-          d="M 0 184 Q 120 164 240 184 T 480 184"
-          stroke="currentColor"
-          strokeWidth="1"
-          className="text-emerald-600/20"
+          d="M 0 182 C 110 152, 220 202, 340 172 C 410 154, 455 168, 480 176 L 480 240 L 0 240 Z"
+          className="fill-emerald-50/75"
         />
         <path
-          d="M 0 198 Q 120 178 240 198 T 480 198"
-          stroke="currentColor"
-          strokeWidth="0.9"
-          strokeDasharray="4 4"
-          className="text-emerald-600/20"
+          d="M 0 202 C 130 180, 250 218, 375 192 C 425 182, 460 190, 480 196 L 480 240 L 0 240 Z"
+          className="fill-amber-100/50"
+        />
+        <path
+          d="M 0 182 C 110 152, 220 202, 340 172 C 410 154, 455 168, 480 176"
+          className="stroke-emerald-500/20"
+          strokeWidth="1.4"
         />
       </svg>
 
-      {/* Guarda-Sol 5D Wireframe à Esquerda */}
-      <div className="absolute -left-6 -top-2 w-36 h-36 text-slate-600/25 animate-wireframe-guardasol-5d">
-        <svg viewBox="0 0 180 180" className="w-full h-full" fill="none" strokeLinecap="round">
-          <ellipse
-            cx="90"
-            cy="84"
-            rx="66"
-            ry="16"
-            stroke="currentColor"
-            strokeWidth="0.9"
-            strokeDasharray="4 4"
+      {/* Guarda-sol octogonal decorativo moderno */}
+      <div className="absolute -left-5 -top-4 w-32 h-32 text-emerald-700/20 animate-float-slow">
+        <svg viewBox="0 0 120 120" className="w-full h-full" fill="none">
+          <polygon
+            points="41,12 79,12 108,41 108,79 79,108 41,108 12,79 12,41"
+            className="fill-emerald-100/55 stroke-emerald-600/30"
+            strokeWidth="1.6"
           />
-          <path d="M 30 84 C 44 40, 136 40, 150 84" stroke="currentColor" strokeWidth="1.6" />
-          <path
-            d="M 30 84 Q 60 74 90 84 Q 120 74 150 84"
-            stroke="currentColor"
-            strokeWidth="1.3"
-          />
-          <path d="M 90 46 L 90 84" stroke="currentColor" strokeWidth="1.2" />
-          <path d="M 90 46 Q 66 58 62 82" stroke="currentColor" strokeWidth="1" />
-          <path d="M 90 46 Q 114 58 118 82" stroke="currentColor" strokeWidth="1" />
-          <line x1="90" y1="84" x2="90" y2="148" stroke="currentColor" strokeWidth="1.6" />
-          <ellipse cx="90" cy="150" rx="22" ry="6" stroke="currentColor" strokeWidth="1" />
+          <line x1="60" y1="60" x2="41" y2="12" stroke="currentColor" strokeWidth="1.1" />
+          <line x1="60" y1="60" x2="79" y2="12" stroke="currentColor" strokeWidth="1.1" />
+          <line x1="60" y1="60" x2="108" y2="41" stroke="currentColor" strokeWidth="1.1" />
+          <line x1="60" y1="60" x2="108" y2="79" stroke="currentColor" strokeWidth="1.1" />
+          <line x1="60" y1="60" x2="79" y2="108" stroke="currentColor" strokeWidth="1.1" />
+          <line x1="60" y1="60" x2="41" y2="108" stroke="currentColor" strokeWidth="1.1" />
+          <line x1="60" y1="60" x2="12" y2="79" stroke="currentColor" strokeWidth="1.1" />
+          <line x1="60" y1="60" x2="12" y2="41" stroke="currentColor" strokeWidth="1.1" />
+          <circle cx="60" cy="60" r="5" className="fill-white stroke-emerald-600/35" strokeWidth="1.5" />
         </svg>
       </div>
 
-      {/* Coco Verde Geodésico 5D com Canudo à Direita */}
-      <div className="absolute -right-6 bottom-0 w-36 h-36 text-emerald-700/25 animate-wireframe-coco-5d">
-        <svg viewBox="0 0 180 180" className="w-full h-full" fill="none" strokeLinecap="round">
-          <ellipse
-            cx="92"
-            cy="108"
-            rx="64"
-            ry="18"
-            transform="rotate(-14 92 108)"
-            stroke="currentColor"
-            strokeWidth="0.9"
-            strokeDasharray="4 4"
-          />
+      {/* Coco tropical minimalista */}
+      <div className="absolute -right-4 bottom-1 w-28 h-28 text-emerald-800/25 animate-wireframe-coco-5d">
+        <svg viewBox="0 0 120 120" className="w-full h-full" fill="none" strokeLinecap="round">
+          <path d="M 62 44 L 74 20 C 76 16, 80 15, 85 16 L 98 19" stroke="currentColor" strokeWidth="2.2" />
+          <ellipse cx="58" cy="48" rx="18" ry="6" transform="rotate(-8 58 48)" className="fill-white/80" stroke="currentColor" strokeWidth="1.5" />
           <path
-            d="M 98 72 L 114 38 C 116 32, 121 30, 127 31 L 148 35"
+            d="M 40 50 C 31 66, 35 88, 51 96 C 64 102, 78 96, 84 82 C 89 70, 84 54, 75 46"
+            className="fill-emerald-100/50"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="1.7"
           />
-          <ellipse
-            cx="90"
-            cy="74"
-            rx="24"
-            ry="8"
-            transform="rotate(-7 90 74)"
-            stroke="currentColor"
-            strokeWidth="1.4"
-          />
-          <path
-            d="M 66 78 C 52 98, 56 130, 78 142 C 95 151, 114 144, 124 126 C 132 109, 127 86, 113 72"
-            stroke="currentColor"
-            strokeWidth="1.6"
-          />
-          <path d="M 78 82 C 70 102, 72 128, 86 144" stroke="currentColor" strokeWidth="0.9" />
-          <path d="M 102 80 C 108 100, 108 126, 98 144" stroke="currentColor" strokeWidth="0.9" />
-          <path
-            d="M 60 104 Q 92 118 124 100"
-            stroke="currentColor"
-            strokeWidth="0.9"
-            strokeDasharray="3 3"
-          />
-          <circle cx="92" cy="108" r="2.2" fill="currentColor" />
-          <circle cx="113" cy="72" r="2" fill="currentColor" />
+          <path d="M 42 70 Q 60 79 81 67" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" />
         </svg>
       </div>
     </div>
+  );
+}
+
+function IlustracaoPedidosVazios() {
+  return (
+    <svg
+      viewBox="0 0 120 96"
+      aria-hidden="true"
+      className="w-28 h-24 mx-auto text-emerald-700"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <ellipse cx="60" cy="76" rx="42" ry="8" className="fill-slate-100" />
+      <rect x="34" y="24" width="52" height="50" rx="14" className="fill-white stroke-slate-200" strokeWidth="2" />
+      <path d="M 44 40 H 76" className="stroke-slate-300" strokeWidth="2.5" />
+      <path d="M 44 50 H 68" className="stroke-slate-200" strokeWidth="2.5" />
+      <path d="M 44 60 H 62" className="stroke-slate-200" strokeWidth="2.5" />
+      <circle cx="84" cy="24" r="13" className="fill-emerald-50 stroke-emerald-300" strokeWidth="1.8" />
+      <path d="M 79 24 L 83 28 L 90 20" stroke="currentColor" strokeWidth="2" />
+    </svg>
   );
 }
 
@@ -380,29 +375,43 @@ function ehUrlVideo(url: string): boolean {
 function rotuloStatusPreparo(status?: ItemComanda['statusCozinha']): {
   texto: string;
   classe: string;
+  ponto: string;
 } {
   if (status === 'pronto') {
     return {
       texto: 'Pronto',
-      classe: 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      classe: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      ponto: 'bg-emerald-500'
     };
   }
   if (status === 'preparo') {
     return {
       texto: 'Preparando',
-      classe: 'bg-amber-50 text-amber-700 border-amber-200'
+      classe: 'bg-amber-50 text-amber-700 border-amber-200',
+      ponto: 'bg-amber-500'
     };
   }
   if (status === 'entregue') {
     return {
       texto: 'Entregue',
-      classe: 'bg-slate-100 text-slate-600 border-slate-200'
+      classe: 'bg-slate-100 text-slate-600 border-slate-200',
+      ponto: 'bg-slate-400'
     };
   }
   return {
     texto: 'Na fila',
-    classe: 'bg-sky-50 text-sky-700 border-sky-200'
+    classe: 'bg-sky-50 text-sky-700 border-sky-200',
+    ponto: 'bg-sky-500'
   };
+}
+
+function statusCorrespondeFiltro(
+  status: ItemComanda['statusCozinha'],
+  filtro: FiltroStatusPedido
+): boolean {
+  if (filtro === 'todos') return true;
+  if (filtro === 'pendente') return !status || status === 'pendente';
+  return status === filtro;
 }
 
 function sincronizarSacolaComProdutos(
@@ -471,27 +480,26 @@ export function CardapioCliente() {
 
   const [sacola, setSacola] = useState<ItemSacola[]>([]);
   const [produtoModal, setProdutoModal] = useState<Produto | null>(null);
-  const [qtdModal, setQtdModal] = useState<number>(1);
-  const [obsModal, setObsModal] = useState<string>('');
 
   const [drawerSacolaAberto, setDrawerSacolaAberto] = useState<boolean>(false);
   const [drawerPedidosAberto, setDrawerPedidosAberto] = useState<boolean>(false);
-  const [mostrarVinculoManual, setMostrarVinculoManual] = useState<boolean>(false);
+  const [escopoPedidos, setEscopoPedidos] = useState<'minha' | 'todas' | string>('minha');
+  const [filtroStatusPedido, setFiltroStatusPedido] = useState<FiltroStatusPedido>('todos');
+  const [painelFiltroPedidosAberto, setPainelFiltroPedidosAberto] = useState<boolean>(false);
+  const [buscaComandaPedidos, setBuscaComandaPedidos] = useState<string>('');
+  const [comandasRecolhidasPedidos, setComandasRecolhidasPedidos] = useState<string[]>([]);
 
   const [comandaAtivaId, setComandaAtivaId] = useState<string | null>(null);
   const [modoComanda, setModoComanda] = useState<'autorizada' | 'nova' | null>(null);
   const [comandaRascunho, setComandaRascunho] = useState<ComandaRascunho | null>(null);
   const [expandirNovaComanda, setExpandirNovaComanda] = useState<boolean>(false);
-  const [comandaSelecionandoPinId, setComandaSelecionandoPinId] = useState<string | null>(null);
-  const [pinVinculoInput, setPinVinculoInput] = useState<string>('');
-  const [comandaExistenteAlvo, setComandaExistenteAlvo] = useState<string>('');
+  const [mostrarNumeroFicha, setMostrarNumeroFicha] = useState<boolean>(false);
 
   const [nomeClienteInput, setNomeClienteInput] = useState<string>('');
   const [numeroComandaInput, setNumeroComandaInput] = useState<string>('');
-  const [codigoMesaInput, setCodigoMesaInput] = useState<string>('');
 
   const [enviandoPedido, setEnviandoPedido] = useState<boolean>(false);
-  const [vinculandoComanda, setVinculandoComanda] = useState<boolean>(false);
+  const [vinculandoComandaId, setVinculandoComandaId] = useState<string | null>(null);
   const [erroEtapaInicial, setErroEtapaInicial] = useState<string | null>(null);
   const [erroAcao, setErroAcao] = useState<string | null>(null);
   const [toast, setToast] = useState<{ mensagem: string; tipo: 'sucesso' | 'erro' } | null>(null);
@@ -582,19 +590,20 @@ export function CardapioCliente() {
   const comandasMesa = useMemo(() => dados?.comandas_mesa || [], [dados?.comandas_mesa]);
   const meusItens = useMemo(() => dados?.meus_itens || [], [dados?.meus_itens]);
 
-  const comandasAutorizadas = useMemo(
-    () => comandasMesa.filter((c) => c.autorizadaNesteAparelho),
-    [comandasMesa]
-  );
-
-  const comandasNaoAutorizadas = useMemo(
-    () => comandasMesa.filter((c) => !c.autorizadaNesteAparelho),
+  const comandasOrdenadas = useMemo(
+    () =>
+      [...comandasMesa].sort(
+        (a, b) => Number(b.autorizadaNesteAparelho) - Number(a.autorizadaNesteAparelho)
+      ),
     [comandasMesa]
   );
 
   const comandaSelecionadaAtual = useMemo(
-    () => comandasAutorizadas.find((c) => c.id === comandaAtivaId) || comandasAutorizadas[0] || null,
-    [comandasAutorizadas, comandaAtivaId]
+    () =>
+      comandasMesa.find((c) => c.id === comandaAtivaId) ||
+      comandasOrdenadas[0] ||
+      null,
+    [comandasMesa, comandasOrdenadas, comandaAtivaId]
   );
 
   const modoComandaEfetivo: 'autorizada' | 'nova' | 'consulta' =
@@ -624,10 +633,21 @@ export function CardapioCliente() {
 
   // Vitrine dinâmica de campanhas/destaques para a tela de Categorias
   const slidesCampanha = useMemo<SlideCampanhaCardapio[]>(() => {
-    const comMidia = produtos.filter((p) => {
-      const disponivel = p.estoque === undefined || p.estoque === null || p.estoque > 0;
-      return Boolean(p.imagem_url) && disponivel;
-    });
+    const comMidia = produtos
+      .filter((p) => {
+        const disponivel = p.estoque === undefined || p.estoque === null || p.estoque > 0;
+        return Boolean(p.imagem_url) && disponivel;
+      })
+      .sort((a, b) => {
+        const promoA =
+          typeof a.preco_original === 'number' && a.preco_original > a.preco ? 1 : 0;
+        const promoB =
+          typeof b.preco_original === 'number' && b.preco_original > b.preco ? 1 : 0;
+        if (promoA !== promoB) return promoB - promoA;
+        const tagA = a.destaque_tag ? 1 : 0;
+        const tagB = b.destaque_tag ? 1 : 0;
+        return tagB - tagA;
+      });
     if (comMidia.length === 0) return [];
 
     const jaUsados = new Set<number>();
@@ -635,7 +655,7 @@ export function CardapioCliente() {
 
     const tentarAdicionar = (
       match: (cat: string) => boolean,
-      selo: string,
+      seloPadrao: string,
       subtitulo: string
     ) => {
       const prod = comMidia.find(
@@ -643,6 +663,9 @@ export function CardapioCliente() {
       );
       if (!prod || !prod.imagem_url) return;
       jaUsados.add(prod.id);
+      const emPromo =
+        typeof prod.preco_original === 'number' && prod.preco_original > prod.preco;
+      const selo = prod.destaque_tag || (emPromo ? 'Em Promoção' : seloPadrao);
       selecionados.push({
         id: `destaque_${prod.id}`,
         midiaTipo: ehUrlVideo(prod.imagem_url) ? 'video' : 'imagem',
@@ -797,6 +820,128 @@ export function CardapioCliente() {
     [itensComandaExibicao]
   );
 
+  const escopoPedidosEfetivo =
+    escopoPedidos === 'minha' && !comandaSelecionadaAtual && comandasOrdenadas.length > 0
+      ? 'todas'
+      : escopoPedidos;
+
+  const gruposPedidosMesa = useMemo(() => {
+    const itensPorComanda = new Map<string, ItemComanda[]>();
+    meusItens.forEach((item) => {
+      const id = item.comandaId || 'cmd_padrao';
+      const lista = itensPorComanda.get(id);
+      if (lista) {
+        lista.push(item);
+      } else {
+        itensPorComanda.set(id, [item]);
+      }
+    });
+
+    const grupos: Array<{
+      id: string;
+      rotulo: string;
+      iniciais: string;
+      ehMinha: boolean;
+      itens: ItemComanda[];
+      itensFiltrados: ItemComanda[];
+      subtotal: number;
+    }> = [];
+    const vistos = new Set<string>();
+
+    comandasOrdenadas.forEach((cmd) => {
+      vistos.add(cmd.id);
+      const itensGrupo = itensPorComanda.get(cmd.id) || [];
+      const rotulo = `${cmd.numeroComanda ? `#${cmd.numeroComanda} ` : ''}${
+        cmd.nomeCliente || 'Comanda da Mesa'
+      }`;
+      grupos.push({
+        id: cmd.id,
+        rotulo,
+        iniciais: obterIniciaisCliente(cmd.nomeCliente || 'CM'),
+        ehMinha: comandaSelecionadaAtual?.id === cmd.id,
+        itens: itensGrupo,
+        itensFiltrados: itensGrupo.filter((i) =>
+          statusCorrespondeFiltro(i.statusCozinha, filtroStatusPedido)
+        ),
+        subtotal: itensGrupo.reduce(
+          (acc, i) => acc + Number(i.produto.preco || 0) * i.quantidade,
+          0
+        )
+      });
+    });
+
+    itensPorComanda.forEach((itensGrupo, id) => {
+      if (vistos.has(id)) return;
+      const primeiro = itensGrupo[0];
+      const nome = primeiro?.nomeClienteComanda || 'Comanda';
+      const num = primeiro?.numeroComanda ? `#${primeiro.numeroComanda} ` : '';
+      grupos.push({
+        id,
+        rotulo: `${num}${nome}`,
+        iniciais: obterIniciaisCliente(nome),
+        ehMinha: comandaSelecionadaAtual?.id === id,
+        itens: itensGrupo,
+        itensFiltrados: itensGrupo.filter((i) =>
+          statusCorrespondeFiltro(i.statusCozinha, filtroStatusPedido)
+        ),
+        subtotal: itensGrupo.reduce(
+          (acc, i) => acc + Number(i.produto.preco || 0) * i.quantidade,
+          0
+        )
+      });
+    });
+
+    return grupos;
+  }, [meusItens, comandasOrdenadas, comandaSelecionadaAtual?.id, filtroStatusPedido]);
+
+  const gruposPedidosExibidos = useMemo(() => {
+    const termo = normalizarTexto(buscaComandaPedidos);
+    return gruposPedidosMesa.filter((g) => {
+      if (escopoPedidosEfetivo === 'minha') {
+        return comandaSelecionadaAtual ? g.id === comandaSelecionadaAtual.id : false;
+      }
+      if (escopoPedidosEfetivo !== 'todas') {
+        return g.id === escopoPedidosEfetivo;
+      }
+      if (termo && !normalizarTexto(g.rotulo).includes(termo)) {
+        return false;
+      }
+      return true;
+    });
+  }, [gruposPedidosMesa, escopoPedidosEfetivo, buscaComandaPedidos, comandaSelecionadaAtual]);
+
+  const contadoresStatusPedidos = useMemo(() => {
+    const baseItens = gruposPedidosExibidos.flatMap((g) => g.itens);
+    return {
+      todos: baseItens.length,
+      pronto: baseItens.filter((i) => i.statusCozinha === 'pronto').length,
+      preparo: baseItens.filter((i) => i.statusCozinha === 'preparo').length,
+      pendente: baseItens.filter((i) => !i.statusCozinha || i.statusCozinha === 'pendente').length,
+      entregue: baseItens.filter((i) => i.statusCozinha === 'entregue').length
+    };
+  }, [gruposPedidosExibidos]);
+
+  const temFiltroPedidosAtivo =
+    filtroStatusPedido !== 'todos' ||
+    buscaComandaPedidos.trim() !== '' ||
+    (escopoPedidosEfetivo !== 'minha' && escopoPedidosEfetivo !== 'todas');
+
+  const subtotalPedidosExibicao = useMemo(() => {
+    if (escopoPedidosEfetivo === 'todas' && gruposPedidosExibidos.length > 0) {
+      return gruposPedidosExibidos.reduce((acc, g) => acc + g.subtotal, 0);
+    }
+    if (gruposPedidosExibidos[0]) {
+      return gruposPedidosExibidos[0].subtotal;
+    }
+    return subtotalMeusPedidos;
+  }, [escopoPedidosEfetivo, gruposPedidosExibidos, subtotalMeusPedidos]);
+
+  const alternarComandaRecolhida = (comandaId: string) => {
+    setComandasRecolhidasPedidos((prev) =>
+      prev.includes(comandaId) ? prev.filter((id) => id !== comandaId) : [...prev, comandaId]
+    );
+  };
+
   const obterDisponivelParaAdicionar = (produto: Produto): number | null => {
     if (produto.estoque === undefined || produto.estoque === null) return null;
     const jaNaSacola = quantidadeNaSacolaPorProduto.get(produto.id) || 0;
@@ -885,55 +1030,51 @@ export function CardapioCliente() {
 
   const abrirDetalhesProduto = (produto: Produto) => {
     setProdutoModal(produto);
-    setQtdModal(1);
-    setObsModal('');
   };
 
-  const confirmarModalProduto = () => {
-    if (!produtoModal) return;
-    adicionarNaSacola(produtoModal, qtdModal, obsModal);
-    setProdutoModal(null);
-  };
-
-  const handleVincularComandaExistente = async (
-    comandaId: string,
-    codigo: string,
-    abrirCardapioAoConcluir = false
-  ) => {
-    if (!token || vinculandoComanda) return;
+  const handleSelecionarComandaAberta = async (cmd: ComandaMesaPublica) => {
+    if (!token || vinculandoComandaId) return;
     setErroAcao(null);
     setErroEtapaInicial(null);
-    setVinculandoComanda(true);
+
+    if (cmd.autorizadaNesteAparelho) {
+      setComandaAtivaId(cmd.id);
+      setModoComanda('autorizada');
+      setComandaRascunho(null);
+      setEtapaCardapioAberta(true);
+      return;
+    }
+
+    setVinculandoComandaId(cmd.id);
     try {
       const { error } = await supabase.rpc('vincular_comanda_qrcode', {
         p_qr_token: token,
-        p_comanda_id: comandaId,
-        p_codigo_mesa: codigo.trim(),
+        p_comanda_id: cmd.id,
+        p_codigo_mesa: '',
         p_chave_dispositivo: chaveDispositivo
       });
 
       if (error) {
-        throw new Error(error.message || 'Não foi possível vincular a comanda.');
+        if (error.message?.includes('4 dígitos')) {
+          throw new Error(
+            'Para entrar sem código PIN, aplique a migração 20261203000001_qrcode_sem_pin.sql no Supabase.'
+          );
+        }
+        throw new Error(error.message || 'Não foi possível selecionar a comanda.');
       }
 
-      setComandaAtivaId(comandaId);
+      setComandaAtivaId(cmd.id);
       setModoComanda('autorizada');
       setComandaRascunho(null);
-      setComandaSelecionandoPinId(null);
-      setPinVinculoInput('');
-      setCodigoMesaInput('');
-      setMostrarVinculoManual(false);
       await carregarCardapio(true);
-      if (abrirCardapioAoConcluir) {
-        setEtapaCardapioAberta(true);
-      }
-      mostrarToast('Comanda vinculada neste celular!');
+      setEtapaCardapioAberta(true);
+      mostrarToast('Comanda selecionada!');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Código incorreto.';
+      const msg = err instanceof Error ? err.message : 'Não foi possível abrir a comanda.';
       setErroAcao(msg);
       setErroEtapaInicial(msg);
     } finally {
-      setVinculandoComanda(false);
+      setVinculandoComandaId(null);
     }
   };
 
@@ -941,8 +1082,6 @@ export function CardapioCliente() {
     setErroEtapaInicial(null);
     const nomeLimpo = nomeClienteInput.replace(/[|#\r\n\t]+/g, ' ').trim().toUpperCase();
     const numLimpo = numeroComandaInput.replace(/\D/g, '');
-    const codigoLimpo = codigoMesaInput.replace(/\D/g, '');
-    const exigeCodigo = Boolean(dados?.mesa?.exige_codigo_abertura);
 
     if (nomeLimpo.length < 2 || nomeLimpo.length > 40) {
       setErroEtapaInicial('Informe seu nome ou apelido (entre 2 e 40 caracteres).');
@@ -952,7 +1091,7 @@ export function CardapioCliente() {
     if (numLimpo) {
       const numInt = parseInt(numLimpo, 10);
       if (!Number.isFinite(numInt) || numInt < 1 || numInt > 99999) {
-        setErroEtapaInicial('Informe um número de cartão válido (1 a 99999) ou deixe em branco.');
+        setErroEtapaInicial('Informe um número de ficha válido (1 a 99999) ou deixe em branco.');
         return;
       }
       const conflitoNum = comandasMesa.find(
@@ -960,7 +1099,7 @@ export function CardapioCliente() {
       );
       if (conflitoNum) {
         setErroEtapaInicial(
-          `A comanda #${numInt} já está aberta nesta mesa. Selecione-a na lista acima.`
+          `A comanda #${numInt} já está aberta nesta mesa. Toque nela na lista acima.`
         );
         return;
       }
@@ -970,21 +1109,15 @@ export function CardapioCliente() {
       );
       if (conflitoNome) {
         setErroEtapaInicial(
-          `Já existe uma comanda aberta para ${nomeLimpo} nesta mesa. Adicione seu sobrenome ou entre na comanda acima.`
+          `Já existe uma comanda aberta para ${nomeLimpo} nesta mesa. Toque nela acima ou adicione seu sobrenome.`
         );
         return;
       }
     }
 
-    if (exigeCodigo && codigoLimpo.length !== 4) {
-      setErroEtapaInicial('Digite o código de 4 dígitos fornecido pelo garçom da mesa.');
-      return;
-    }
-
     setComandaRascunho({
       nomeCliente: nomeLimpo,
-      numeroComanda: numLimpo ? String(parseInt(numLimpo, 10)) : '',
-      codigoMesa: codigoLimpo
+      numeroComanda: numLimpo ? String(parseInt(numLimpo, 10)) : ''
     });
     setModoComanda('nova');
     setEtapaCardapioAberta(true);
@@ -1021,7 +1154,7 @@ export function CardapioCliente() {
           !usandoAutorizada && comandaRascunho?.numeroComanda
             ? comandaRascunho.numeroComanda
             : null,
-        p_codigo_mesa: !usandoAutorizada ? comandaRascunho?.codigoMesa || null : null,
+        p_codigo_mesa: null,
         p_itens: payloadItens
       });
 
@@ -1034,14 +1167,13 @@ export function CardapioCliente() {
       setComandaRascunho(null);
       setNomeClienteInput('');
       setNumeroComandaInput('');
-      setCodigoMesaInput('');
+      setMostrarNumeroFicha(false);
       setDrawerSacolaAberto(false);
       if (resultado.comanda_id) {
         setComandaAtivaId(resultado.comanda_id);
         setModoComanda('autorizada');
       }
       await carregarCardapio(true);
-      setMostrarVinculoManual(false);
       setDrawerPedidosAberto(true);
       mostrarToast('Pedido enviado para preparo!');
     } catch (err) {
@@ -1064,6 +1196,17 @@ export function CardapioCliente() {
     const catInfo = categoriasDisponiveis.find(
       (c) => normalizarTexto(c.nome) === normalizarTexto(produto.categoria)
     );
+    const precoAtual = Number(produto.preco || 0);
+    const precoOriginal =
+      typeof produto.preco_original === 'number' && produto.preco_original > precoAtual
+        ? produto.preco_original
+        : null;
+    const temPromocao = precoOriginal !== null;
+    const descontoPct =
+      precoOriginal && precoOriginal > 0
+        ? Math.max(1, Math.round(((precoOriginal - precoAtual) / precoOriginal) * 100))
+        : 0;
+    const qtdFotosExtras = (produto.imagens_extras || []).filter((u) => Boolean(u && u.trim())).length;
 
     return (
       <article
@@ -1077,28 +1220,72 @@ export function CardapioCliente() {
       >
         <div className="flex-1 min-w-0 flex flex-col justify-between min-h-24 py-0.5">
           <div className="space-y-1">
+            {(produto.destaque_tag || temPromocao) && (
+              <div className="flex flex-wrap items-center gap-1">
+                {temPromocao && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                    -{descontoPct}% OFF
+                  </span>
+                )}
+                {produto.destaque_tag && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200/80 text-xs font-medium text-amber-800">
+                    <LucideIcons.Sparkles size={10} />
+                    <span>{produto.destaque_tag}</span>
+                  </span>
+                )}
+              </div>
+            )}
+
             <h3 className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">
               {produto.nome}
             </h3>
-            {mostrarSubcategoria && (
+
+            {produto.descricao && produto.descricao.trim() !== '' ? (
               <p className="text-xs text-slate-500 leading-snug line-clamp-2">
-                {produto.subcategoria}
+                {produto.descricao}
               </p>
+            ) : (
+              mostrarSubcategoria && (
+                <p className="text-xs text-slate-500 leading-snug line-clamp-2">
+                  {produto.subcategoria}
+                </p>
+              )
             )}
-            {esgotado ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
-                Esgotado
-              </span>
-            ) : poucasUnidades ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-xs font-medium text-amber-700">
-                Últimas {produto.estoque} un.
-              </span>
-            ) : null}
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {produto.descricao && mostrarSubcategoria && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-xs font-medium text-slate-600 uppercase">
+                  {produto.subcategoria}
+                </span>
+              )}
+              {produto.serve_pessoas && produto.serve_pessoas >= 2 && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                  <LucideIcons.Users size={11} />
+                  <span>Serve {produto.serve_pessoas}</span>
+                </span>
+              )}
+              {esgotado ? (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
+                  Esgotado
+                </span>
+              ) : poucasUnidades ? (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-xs font-medium text-amber-700">
+                  Últimas {produto.estoque} un.
+                </span>
+              ) : null}
+            </div>
           </div>
 
-          <p className="text-base font-bold text-emerald-950 tabular-nums pt-2">
-            {formatarMoeda(Number(produto.preco || 0))}
-          </p>
+          <div className="flex items-baseline gap-2 pt-2">
+            <p className="text-base font-bold text-emerald-950 tabular-nums">
+              {formatarMoeda(precoAtual)}
+            </p>
+            {temPromocao && precoOriginal !== null && (
+              <span className="text-xs text-slate-400 line-through tabular-nums">
+                {formatarMoeda(precoOriginal)}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="relative w-24 h-24 shrink-0">
@@ -1119,6 +1306,16 @@ export function CardapioCliente() {
               />
             )}
           </div>
+
+          {qtdFotosExtras > 0 && (
+            <span
+              title={`${qtdFotosExtras + 1} fotos`}
+              className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-slate-900/75 text-white text-xs font-medium inline-flex items-center gap-1 leading-none"
+            >
+              <LucideIcons.Camera size={10} />
+              <span>{qtdFotosExtras + 1}</span>
+            </span>
+          )}
 
           {!esgotado && (
             <div className="absolute -bottom-1.5 -right-1">
@@ -1227,8 +1424,6 @@ export function CardapioCliente() {
   }
 
   const numeroMesaFmt = String(dados.mesa?.numero ?? '').padStart(2, '0');
-  const exigeCodigoAbertura = Boolean(dados.mesa?.exige_codigo_abertura);
-  const mesaAguardandoAberturaGarcom = exigeCodigoAbertura && dados.mesa?.status !== 'ocupada';
   const mostrarFormNovaComanda = expandirNovaComanda || comandasMesa.length === 0;
   const rotuloComandaAtiva =
     modoComandaEfetivo === 'autorizada' && comandaSelecionadaAtual
@@ -1245,11 +1440,11 @@ export function CardapioCliente() {
     slidesCampanha.length > 0 ? slidesCampanha[indiceBanner % slidesCampanha.length] : null;
 
   // ============================================================================
-  // ETAPA 1 — ENTRADA 5D WIREFRAME E SELEÇÃO / ABERTURA DE COMANDA DA MESA
+  // ETAPA 1 — BOAS-VINDAS PRAIA E SELEÇÃO / ABERTURA DIRETA DE COMANDA (SEM PIN)
   // ============================================================================
   if (!etapaCardapioAberta) {
     return (
-      <div className="min-h-dvh bg-slate-100/80 text-slate-900 flex flex-col justify-center py-6 px-4 pt-safe pb-safe relative overflow-hidden">
+      <div className="min-h-dvh bg-slate-100/80 text-slate-900 flex flex-col justify-center py-5 px-4 pt-safe pb-safe relative overflow-hidden">
         <FundoAtmosferico5D />
 
         {toast && (
@@ -1272,295 +1467,233 @@ export function CardapioCliente() {
         )}
 
         <main className="relative z-10 w-full max-w-md mx-auto animate-qr-stage">
-          <div className="bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 ring-1 ring-white shadow-sm overflow-hidden">
-            {/* Hero 5D Wireframe Praia da Barraca */}
-            <header className="relative overflow-hidden bg-linear-to-b from-slate-50 via-white to-slate-50/70 border-b border-slate-100 px-5 pt-6 pb-5 text-center">
-              <CenaHeroPraia5D />
+          <div className="bg-white/95 backdrop-blur-md rounded-4xl border border-slate-200/80 ring-1 ring-white shadow-sm overflow-hidden">
+            {/* Hero praiano moderno da barraca */}
+            <header className="relative overflow-hidden bg-linear-to-b from-emerald-50/75 via-white to-white border-b border-slate-100 px-5 pt-7 pb-5 text-center">
+              <IlustracaoBoasVindasPraia />
 
               <div className="relative z-10 flex flex-col items-center">
                 <EmblemaMarca5D tamanho="lg" />
 
-                <span className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-slate-200/90 shadow-2xs text-xs font-bold tracking-wider text-slate-700 uppercase">
+                <span className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 border border-emerald-200/80 shadow-2xs text-xs font-bold tracking-wider text-emerald-900 uppercase">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   <LucideIcons.Umbrella size={12} className="text-emerald-700" />
-                  <span>Mesa {numeroMesaFmt}</span>
+                  <span>Guarda-Sol {numeroMesaFmt}</span>
                 </span>
 
-                <h1 className="mt-2.5 text-lg sm:text-xl font-semibold tracking-tight text-slate-900 leading-snug">
+                <h1 className="mt-2.5 text-xl font-bold tracking-tight text-slate-900 leading-snug">
                   {dados.estabelecimento}
                 </h1>
-                <p className="mt-1 text-xs text-slate-500">
-                  Selecione sua comanda ou abra uma individual
+                <p className="mt-1 text-xs text-slate-500 max-w-xs">
+                  {comandasOrdenadas.length > 0
+                    ? 'Toque no seu nome para pedir ou abra uma comanda separada'
+                    : 'Informe seu nome para abrir sua comanda e pedir direto na mesa'}
                 </p>
               </div>
             </header>
 
-            {/* Corpo unificado de seleção/abertura */}
-            <div className="p-4 space-y-3">
-              {/* Comandas já conectadas a este celular */}
-              {comandasAutorizadas.length > 0 && (
+            {/* Seleção unificada de comandas abertas ou abertura imediata */}
+            <div className="p-4 space-y-3.5">
+              {comandasOrdenadas.length > 0 && (
                 <div className="space-y-2">
-                  {comandasAutorizadas.map((cmd) => (
-                    <button
-                      key={cmd.id}
-                      type="button"
-                      onClick={() => {
-                        setComandaAtivaId(cmd.id);
-                        setModoComanda('autorizada');
-                        setComandaRascunho(null);
-                        setEtapaCardapioAberta(true);
-                      }}
-                      className="w-full p-3.5 rounded-2xl bg-emerald-50/70 hover:bg-emerald-50 border border-emerald-200/90 flex items-center justify-between gap-3 text-left transition-all active:scale-95 cursor-pointer group"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-10 h-10 rounded-xl bg-white border border-emerald-200/80 text-emerald-700 shadow-2xs flex items-center justify-center shrink-0">
-                          <LucideIcons.UserCheck size={17} />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-900 truncate">
-                            {cmd.numeroComanda ? `#${cmd.numeroComanda} ` : ''}
-                            {cmd.nomeCliente || 'Comanda da Mesa'}
-                          </p>
-                          <p className="text-xs text-emerald-700 font-medium">
-                            Conectada a este celular
-                          </p>
-                        </div>
-                      </div>
-
-                      <span className="px-3.5 py-2 rounded-full bg-emerald-800 group-hover:bg-emerald-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors">
-                        <span>Entrar</span>
-                        <LucideIcons.ArrowRight size={14} />
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Outras comandas abertas na mesa */}
-              {comandasNaoAutorizadas.length > 0 && (
-                <div className="rounded-2xl bg-slate-50/80 border border-slate-200/70 divide-y divide-slate-200/60 overflow-hidden">
-                  <div className="px-3.5 py-2 flex items-center justify-between text-xs font-medium text-slate-500">
-                    <span>Outras comandas na mesa</span>
-                    <span className="tabular-nums text-slate-400">
-                      {comandasNaoAutorizadas.length}
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Comandas abertas nesta mesa
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-xs font-bold text-slate-600 tabular-nums">
+                      {comandasOrdenadas.length}
                     </span>
                   </div>
 
-                  {comandasNaoAutorizadas.map((cmd) => {
-                    const selecionada = comandaSelecionandoPinId === cmd.id;
-                    return (
-                      <div key={cmd.id} className="px-3.5 py-3 hover:bg-white/70 transition-colors">
+                  <div className="space-y-2">
+                    {comandasOrdenadas.map((cmd) => {
+                      const conectada = cmd.autorizadaNesteAparelho;
+                      const carregandoEsta = vinculandoComandaId === cmd.id;
+                      return (
                         <button
+                          key={cmd.id}
                           type="button"
-                          onClick={() => {
-                            setErroEtapaInicial(null);
-                            setPinVinculoInput('');
-                            setComandaSelecionandoPinId(selecionada ? null : cmd.id);
-                          }}
-                          className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                          disabled={Boolean(vinculandoComandaId)}
+                          aria-busy={carregandoEsta}
+                          onClick={() => void handleSelecionarComandaAberta(cmd)}
+                          className={`w-full p-3 rounded-2xl border flex items-center justify-between gap-3 text-left transition-all duration-200 active:scale-95 cursor-pointer group disabled:opacity-70 ${
+                            conectada
+                              ? 'bg-emerald-50/75 hover:bg-emerald-50 border-emerald-200/90 hover:shadow-xs'
+                              : 'bg-white hover:bg-slate-50/80 border-slate-200/90 hover:border-emerald-300 hover:shadow-xs'
+                          }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-8 h-8 rounded-xl bg-white border border-slate-200/80 text-slate-600 shadow-2xs flex items-center justify-center shrink-0">
-                              <LucideIcons.User size={14} />
-                            </span>
-                            <p className="text-sm font-semibold text-slate-800 truncate">
-                              {cmd.numeroComanda ? `#${cmd.numeroComanda} ` : ''}
-                              {cmd.nomeCliente || 'Comanda da Mesa'}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/80 text-xs font-medium text-slate-500">
-                              PIN
-                            </span>
-                            <LucideIcons.ChevronRight
-                              size={15}
-                              className={`text-slate-400 transition-transform ${
-                                selecionada ? 'rotate-90 text-emerald-700' : ''
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`w-10 h-10 rounded-2xl border shadow-2xs flex items-center justify-center text-xs font-bold shrink-0 ${
+                                conectada
+                                  ? 'bg-white border-emerald-200 text-emerald-700'
+                                  : 'bg-slate-50 border-slate-200/80 text-slate-700'
                               }`}
-                            />
-                          </div>
-                        </button>
+                            >
+                              {conectada ? (
+                                <LucideIcons.UserCheck size={17} />
+                              ) : (
+                                obterIniciaisCliente(cmd.nomeCliente)
+                              )}
+                            </span>
 
-                        {selecionada && (
-                          <div className="animate-qr-stage pt-3 space-y-2">
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                maxLength={4}
-                                value={pinVinculoInput}
-                                onChange={(e) =>
-                                  setPinVinculoInput(e.target.value.replace(/\D/g, ''))
-                                }
-                                placeholder="Código 4 dígitos"
-                                className="flex-1 h-10 px-3 rounded-xl bg-white border border-slate-200/90 text-sm text-center font-semibold tracking-widest text-slate-900 tabular-nums focus:border-emerald-500 outline-none"
-                              />
-                              <button
-                                type="button"
-                                disabled={vinculandoComanda || pinVinculoInput.trim().length !== 4}
-                                onClick={() =>
-                                  void handleVincularComandaExistente(cmd.id, pinVinculoInput, true)
-                                }
-                                className="h-10 px-4 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer active:scale-95 transition-all shrink-0"
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-slate-900 truncate">
+                                {cmd.numeroComanda ? `#${cmd.numeroComanda} ` : ''}
+                                {cmd.nomeCliente || 'Comanda da Mesa'}
+                              </p>
+                              <p
+                                className={`text-xs font-medium ${
+                                  conectada ? 'text-emerald-700' : 'text-slate-400'
+                                }`}
                               >
-                                {vinculandoComanda ? 'Validando...' : 'Acessar'}
-                              </button>
+                                {conectada ? 'Neste celular' : 'Comanda aberta na mesa'}
+                              </p>
                             </div>
-                            <p className="text-xs text-slate-500">
-                              Solicite o código de 4 dígitos ao titular ou ao garçom.
-                            </p>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
+
+                          <span
+                            className={`px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors ${
+                              conectada
+                                ? 'bg-emerald-800 group-hover:bg-emerald-900 text-white'
+                                : 'bg-slate-900 group-hover:bg-emerald-800 text-white'
+                            }`}
+                          >
+                            {carregandoEsta ? (
+                              <>
+                                <LucideIcons.Loader2 size={13} className="animate-spin" />
+                                <span>Abrindo</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>Entrar</span>
+                                <LucideIcons.ArrowRight size={13} />
+                              </>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
-              {/* Abertura de nova comanda individual */}
-              {comandasMesa.length > 0 && !mostrarFormNovaComanda ? (
+              {comandasOrdenadas.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
                     setErroEtapaInicial(null);
-                    setExpandirNovaComanda(true);
+                    setExpandirNovaComanda((prev) => !prev);
                   }}
-                  className="w-full h-11 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95 transition-all"
+                  aria-expanded={mostrarFormNovaComanda}
+                  className={`w-full h-11 px-4 rounded-2xl border text-xs font-semibold inline-flex items-center justify-between gap-2 transition-all active:scale-95 cursor-pointer ${
+                    mostrarFormNovaComanda
+                      ? 'bg-slate-100 border-slate-200 text-slate-800'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-900 text-white shadow-xs'
+                  }`}
                 >
-                  <LucideIcons.UserPlus size={15} />
-                  <span>Nova comanda individual</span>
+                  <span className="inline-flex items-center gap-2">
+                    <LucideIcons.UserPlus size={15} />
+                    <span>Abrir minha comanda separada</span>
+                  </span>
+                  <LucideIcons.ChevronDown
+                    size={15}
+                    className={`transition-transform duration-200 ${
+                      mostrarFormNovaComanda ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-              ) : (
-                <div className="rounded-2xl bg-slate-50/90 border border-slate-200/80 p-3.5 space-y-3 animate-qr-stage">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 text-emerald-700 flex items-center justify-center shrink-0">
-                        <LucideIcons.UserPlus size={14} />
-                      </span>
-                      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        {comandasMesa.length === 0
-                          ? 'Abrir minha comanda'
-                          : 'Nova comanda individual'}
-                      </h2>
-                    </div>
-                    {comandasMesa.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setExpandirNovaComanda(false)}
-                        className="text-xs font-medium text-slate-400 hover:text-slate-700 cursor-pointer"
-                      >
-                        Fechar
-                      </button>
-                    )}
-                  </div>
+              )}
 
-                  {mesaAguardandoAberturaGarcom ? (
-                    <div className="rounded-xl bg-amber-50 border border-amber-200/80 p-3 space-y-2.5 text-xs text-amber-900">
-                      <div className="flex items-start gap-2">
-                        <LucideIcons.Lock size={15} className="text-amber-700 shrink-0 mt-0.5" />
-                        <p>
-                          Peça ao garçom a abertura da mesa e o código de 4 dígitos para iniciar sua comanda.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModoComanda(null);
-                          setComandaRascunho(null);
-                          setEtapaCardapioAberta(true);
-                        }}
-                        className="w-full h-9 rounded-xl bg-white hover:bg-amber-100/70 border border-amber-300 text-amber-900 font-semibold cursor-pointer transition-colors"
-                      >
-                        Apenas consultar cardápio
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="etapa1-nome"
-                          className="text-xs font-medium text-slate-600 block"
-                        >
-                          Seu nome ou apelido *
-                        </label>
-                        <input
-                          id="etapa1-nome"
-                          type="text"
-                          maxLength={40}
-                          value={nomeClienteInput}
-                          onChange={(e) => {
-                            setNomeClienteInput(e.target.value);
-                            setErroEtapaInicial(null);
-                          }}
-                          placeholder="Ex.: THAMIRES SILVA"
-                          className="w-full h-10 px-3 rounded-xl bg-white border border-slate-200/90 text-sm text-slate-900 uppercase placeholder:normal-case focus:border-emerald-500 outline-none"
-                        />
-                      </div>
+              <div className={`qr-collapse ${mostrarFormNovaComanda ? 'qr-collapse-open' : ''}`}>
+                <div className="qr-collapse-inner">
+                  {mostrarFormNovaComanda && (
+                    <div className="rounded-2xl bg-slate-50/90 border border-slate-200/80 p-3.5 space-y-3">
+                      {comandasOrdenadas.length === 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="w-7 h-7 rounded-xl bg-white border border-slate-200/80 text-emerald-700 flex items-center justify-center shrink-0">
+                            <LucideIcons.UserPlus size={14} />
+                          </span>
+                          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            Abrir minha comanda
+                          </h2>
+                        </div>
+                      )}
 
-                      <div
-                        className={`grid gap-2.5 ${
-                          exigeCodigoAbertura ? 'grid-cols-2' : 'grid-cols-1'
-                        }`}
-                      >
+                      <div className="space-y-2.5">
                         <div className="space-y-1">
                           <label
-                            htmlFor="etapa1-cartao"
+                            htmlFor="etapa1-nome"
                             className="text-xs font-medium text-slate-600 block"
                           >
-                            Nº cartão/ficha (opcional)
+                            Como podemos te chamar? *
                           </label>
                           <input
-                            id="etapa1-cartao"
+                            id="etapa1-nome"
                             type="text"
-                            inputMode="numeric"
-                            maxLength={5}
-                            value={numeroComandaInput}
+                            maxLength={40}
+                            value={nomeClienteInput}
                             onChange={(e) => {
-                              setNumeroComandaInput(e.target.value.replace(/\D/g, ''));
+                              setNomeClienteInput(e.target.value);
                               setErroEtapaInicial(null);
                             }}
-                            placeholder="Se tiver ficha"
-                            className="w-full h-10 px-3 rounded-xl bg-white border border-slate-200/90 text-sm text-slate-900 tabular-nums focus:border-emerald-500 outline-none"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleConfirmarNovaComandaInicial();
+                            }}
+                            placeholder="Ex.: Thamires"
+                            className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200/90 text-sm text-slate-900 uppercase placeholder:normal-case focus:border-emerald-500 outline-none transition-colors"
                           />
                         </div>
 
-                        {exigeCodigoAbertura && (
-                          <div className="space-y-1">
+                        {!mostrarNumeroFicha && !numeroComandaInput ? (
+                          <button
+                            type="button"
+                            onClick={() => setMostrarNumeroFicha(true)}
+                            className="text-xs font-medium text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <LucideIcons.Plus size={12} />
+                            <span>Tenho cartão ou ficha numerada (opcional)</span>
+                          </button>
+                        ) : (
+                          <div className="space-y-1 animate-qr-stage">
                             <label
-                              htmlFor="etapa1-pin"
+                              htmlFor="etapa1-cartao"
                               className="text-xs font-medium text-slate-600 block"
                             >
-                              Código da mesa *
+                              Nº cartão / ficha (opcional)
                             </label>
                             <input
-                              id="etapa1-pin"
+                              id="etapa1-cartao"
                               type="text"
                               inputMode="numeric"
-                              maxLength={4}
-                              value={codigoMesaInput}
+                              maxLength={5}
+                              value={numeroComandaInput}
                               onChange={(e) => {
-                                setCodigoMesaInput(e.target.value.replace(/\D/g, ''));
+                                setNumeroComandaInput(e.target.value.replace(/\D/g, ''));
                                 setErroEtapaInicial(null);
                               }}
-                              placeholder="4 dígitos"
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleConfirmarNovaComandaInicial();
+                              }}
+                              placeholder="Ex.: 80 (deixe vazio se não tiver)"
                               className="w-full h-10 px-3 rounded-xl bg-white border border-slate-200/90 text-sm text-slate-900 tabular-nums focus:border-emerald-500 outline-none"
                             />
                           </div>
                         )}
-                      </div>
 
-                      <button
-                        type="button"
-                        onClick={handleConfirmarNovaComandaInicial}
-                        className="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95 transition-all"
-                      >
-                        <span>Abrir comanda e ver cardápio</span>
-                        <LucideIcons.ArrowRight size={15} />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={handleConfirmarNovaComandaInicial}
+                          className="w-full h-11 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95 transition-all"
+                        >
+                          <span>Entrar no cardápio</span>
+                          <LucideIcons.ArrowRight size={15} />
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
-              )}
+              </div>
 
               {erroEtapaInicial && (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 flex items-start gap-2 text-xs text-rose-700">
@@ -1568,6 +1701,19 @@ export function CardapioCliente() {
                   <span>{erroEtapaInicial}</span>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setModoComanda(null);
+                  setComandaRascunho(null);
+                  setEtapaCardapioAberta(true);
+                }}
+                className="w-full py-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <LucideIcons.Eye size={13} />
+                <span>Apenas olhar o cardápio sem abrir comanda</span>
+              </button>
             </div>
           </div>
         </main>
@@ -1635,7 +1781,6 @@ export function CardapioCliente() {
               type="button"
               onClick={() => {
                 setErroAcao(null);
-                setMostrarVinculoManual(false);
                 setDrawerPedidosAberto(true);
               }}
               className="relative h-9 px-3 rounded-full bg-white hover:bg-slate-50 border border-slate-200/90 shadow-2xs text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
@@ -1994,491 +2139,648 @@ export function CardapioCliente() {
         </div>
       )}
 
-      {/* Modal Centralizado: Detalhes do Produto & Observação */}
-      {produtoModal && (
-        <div
-          className="animate-qr-backdrop fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setProdutoModal(null)}
-        >
-          <div
-            className="animate-qr-modal w-full max-w-md max-h-full bg-white rounded-3xl border border-slate-200/80 ring-1 ring-slate-900/5 shadow-2xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-emerald-700 uppercase">
-                  {produtoModal.categoria}
-                </p>
-                <h3 className="text-base font-bold text-slate-900 leading-snug">
-                  {produtoModal.nome}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setProdutoModal(null)}
-                aria-label="Fechar"
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer shrink-0"
-              >
-                <LucideIcons.X size={16} />
-              </button>
+      {/* Modal Padronizado estilo iFood: Detalhes do Produto */}
+      <ModalDetalheProduto
+        modo="cliente"
+        produto={produtoModal}
+        aberto={Boolean(produtoModal)}
+        onFechar={() => setProdutoModal(null)}
+        subtituloContexto={`Guarda-Sol ${numeroMesaFmt}`}
+        disponivelParaAdicionar={
+          produtoModal ? obterDisponivelParaAdicionar(produtoModal) : null
+        }
+        categorias={categoriasDisponiveis}
+        onConfirmar={(prod, qtd, obs) => {
+          adicionarNaSacola(prod, qtd, obs);
+          setProdutoModal(null);
+        }}
+      />
+
+      {/* Modal Padronizado: Sacola */}
+      <ModalBase
+        aberto={drawerSacolaAberto}
+        onFechar={() => setDrawerSacolaAberto(false)}
+        bloqueado={enviandoPedido}
+        titulo="Sua Sacola"
+        subtitulo={`Guarda-Sol ${numeroMesaFmt} · ${rotuloComandaAtiva}`}
+        icone={<LucideIcons.ShoppingBag size={18} />}
+        tomIcone="emerald"
+        tamanho="sm"
+        zIndexClass="z-60"
+        footer={
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-600">Total do pedido</span>
+              <span className="font-bold text-slate-900 tabular-nums">
+                {formatarMoeda(subtotalSacola)}
+              </span>
             </div>
 
-            <div className="p-4 space-y-4 overflow-y-auto">
-              {produtoModal.imagem_url && (
-                <div className="w-full h-44 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden p-2">
-                  <img
-                    src={produtoModal.imagem_url}
-                    alt={produtoModal.nome}
-                    className="max-h-full max-w-full object-contain rounded-xl"
-                  />
-                </div>
+            <button
+              type="button"
+              disabled={enviandoPedido}
+              onClick={() => void handleEnviarPedido()}
+              className="w-full h-11 rounded-full bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all"
+            >
+              {enviandoPedido ? (
+                <>
+                  <LucideIcons.Loader2 size={16} className="animate-spin" />
+                  <span>Enviando pedido...</span>
+                </>
+              ) : modoComandaEfetivo === 'consulta' ? (
+                <>
+                  <LucideIcons.UserPlus size={15} />
+                  <span>Selecionar comanda para enviar</span>
+                </>
+              ) : (
+                <>
+                  <LucideIcons.Send size={15} />
+                  <span>Enviar pedido para preparo</span>
+                </>
               )}
-
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-xl font-bold text-emerald-950 tabular-nums">
-                    {formatarMoeda(Number(produtoModal.preco || 0))}
-                  </span>
-                  {!subcategoriaEhRedundante(produtoModal.nome, produtoModal.subcategoria) && (
-                    <p className="text-xs text-slate-500 mt-0.5">{produtoModal.subcategoria}</p>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div className="space-y-2">
+            {sacola.map((item) => (
+              <div
+                key={item.chave}
+                className="p-3 rounded-2xl bg-slate-50/80 border border-slate-200/60 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 truncate">
+                    {item.produto.nome}
+                  </p>
+                  {item.observacao && (
+                    <p className="text-xs text-sky-700 mt-0.5 truncate">
+                      Obs.: {item.observacao}
+                    </p>
                   )}
+                  <p className="text-xs font-medium text-slate-500 tabular-nums mt-0.5">
+                    {formatarMoeda(item.produto.preco * item.quantidade)}
+                  </p>
                 </div>
 
-                <div className="flex items-center gap-2 bg-slate-100 rounded-full p-1">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setQtdModal((q) => Math.max(1, q - 1))}
-                    aria-label="Diminuir"
-                    className="w-8 h-8 rounded-full bg-white text-slate-700 flex items-center justify-center shadow-2xs cursor-pointer active:scale-90 transition-transform"
+                    onClick={() => alterarQtdSacola(item.chave, -1)}
+                    aria-label="Remover uma unidade"
+                    className="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-700 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
                   >
-                    <LucideIcons.Minus size={14} />
+                    <LucideIcons.Minus size={13} />
                   </button>
-                  <span className="w-7 text-center text-sm font-bold tabular-nums">
-                    {qtdModal}
+                  <span className="w-6 text-center text-xs font-bold tabular-nums">
+                    {item.quantidade}
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      const disp = obterDisponivelParaAdicionar(produtoModal);
-                      if (disp !== null && qtdModal >= disp) {
-                        mostrarToast(`Restam ${disp} un. disponíveis.`, 'erro');
-                        return;
-                      }
-                      setQtdModal((q) => Math.min(50, q + 1));
-                    }}
-                    aria-label="Aumentar"
-                    className="w-8 h-8 rounded-full bg-white text-slate-700 flex items-center justify-center shadow-2xs cursor-pointer active:scale-90 transition-transform"
+                    onClick={() => alterarQtdSacola(item.chave, 1)}
+                    aria-label="Adicionar uma unidade"
+                    className="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-700 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
                   >
-                    <LucideIcons.Plus size={14} />
+                    <LucideIcons.Plus size={13} />
                   </button>
                 </div>
               </div>
+            ))}
+          </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="obs-item-qr" className="text-xs font-medium text-slate-700 block">
-                  Observação para a cozinha / bar (opcional)
-                </label>
-                <textarea
-                  id="obs-item-qr"
-                  rows={2}
-                  maxLength={140}
-                  value={obsModal}
-                  onChange={(e) => setObsModal(e.target.value)}
-                  placeholder="Ex.: Sem cebola, bem gelada, com limão e sal..."
-                  className="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-emerald-500 outline-none resize-none"
-                />
+          {modoComandaEfetivo === 'consulta' ? (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 flex items-center justify-between gap-3">
+              <div className="text-xs text-amber-900">
+                <p className="font-semibold">Selecione ou abra uma comanda</p>
+                <p className="text-amber-800 mt-0.5">
+                  Informe sua comanda para enviar o pedido.
+                </p>
               </div>
-
               <button
                 type="button"
-                onClick={confirmarModalProduto}
-                className="w-full h-12 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all"
+                onClick={() => {
+                  setDrawerSacolaAberto(false);
+                  setEtapaCardapioAberta(false);
+                }}
+                className="h-9 px-3.5 rounded-full bg-amber-900 text-white text-xs font-semibold shrink-0 cursor-pointer"
               >
-                <span>Adicionar à sacola</span>
-                <span>·</span>
-                <span className="tabular-nums">
-                  {formatarMoeda(Number(produtoModal.preco || 0) * qtdModal)}
-                </span>
+                Selecionar
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Centralizado: Sacola */}
-      {drawerSacolaAberto && (
-        <div
-          className="animate-qr-backdrop fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !enviandoPedido && setDrawerSacolaAberto(false)}
-        >
-          <div
-            className="animate-qr-modal w-full max-w-md max-h-full bg-white rounded-3xl border border-slate-200/80 ring-1 ring-slate-900/5 shadow-2xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
-                  <LucideIcons.ShoppingBag size={17} />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Sua Sacola</h3>
-                  <p className="text-xs text-slate-500">Mesa {numeroMesaFmt}</p>
-                </div>
+          ) : (
+            <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-emerald-700">
+                  {modoComandaEfetivo === 'autorizada'
+                    ? 'Enviando para sua comanda'
+                    : 'Abrindo comanda individual'}
+                </p>
+                <p className="text-sm font-bold text-slate-900 truncate mt-0.5">
+                  {rotuloComandaAtiva}
+                </p>
               </div>
               <button
                 type="button"
                 disabled={enviandoPedido}
-                onClick={() => setDrawerSacolaAberto(false)}
-                aria-label="Fechar sacola"
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                onClick={() => {
+                  setDrawerSacolaAberto(false);
+                  setEtapaCardapioAberta(false);
+                }}
+                className="h-8 px-3 rounded-full bg-white hover:bg-slate-50 border border-emerald-200 text-xs font-semibold text-emerald-800 shrink-0 cursor-pointer"
               >
-                <LucideIcons.X size={16} />
+                Trocar
               </button>
             </div>
+          )}
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              <div className="space-y-2">
-                {sacola.map((item) => (
-                  <div
-                    key={item.chave}
-                    className="p-3 rounded-2xl bg-slate-50/80 border border-slate-200/60 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 truncate">
-                        {item.produto.nome}
-                      </p>
-                      {item.observacao && (
-                        <p className="text-xs text-sky-700 mt-0.5 truncate">
-                          Obs.: {item.observacao}
-                        </p>
-                      )}
-                      <p className="text-xs font-medium text-slate-500 tabular-nums mt-0.5">
-                        {formatarMoeda(item.produto.preco * item.quantidade)}
-                      </p>
-                    </div>
+          {erroAcao && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 flex items-start gap-2 text-xs text-rose-700">
+              <LucideIcons.AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <span>{erroAcao}</span>
+            </div>
+          )}
+        </div>
+      </ModalBase>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => alterarQtdSacola(item.chave, -1)}
-                        aria-label="Remover uma unidade"
-                        className="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-700 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
-                      >
-                        <LucideIcons.Minus size={13} />
-                      </button>
-                      <span className="w-6 text-center text-xs font-bold tabular-nums">
-                        {item.quantidade}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => alterarQtdSacola(item.chave, 1)}
-                        aria-label="Adicionar uma unidade"
-                        className="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-700 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
-                      >
-                        <LucideIcons.Plus size={13} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {modoComandaEfetivo === 'consulta' ? (
-                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 flex items-center justify-between gap-3">
-                  <div className="text-xs text-amber-900">
-                    <p className="font-semibold">Selecione ou abra uma comanda</p>
-                    <p className="text-amber-800 mt-0.5">
-                      Informe sua comanda para enviar o pedido.
-                    </p>
-                  </div>
+      {/* Modal Padronizado & Organizado: Pedidos da Mesa */}
+      <ModalBase
+        aberto={drawerPedidosAberto}
+        onFechar={() => setDrawerPedidosAberto(false)}
+        titulo="Pedidos da Mesa"
+        subtitulo={`Guarda-Sol ${numeroMesaFmt} · ${dados.estabelecimento}`}
+        icone={<LucideIcons.ReceiptText size={18} />}
+        tomIcone="emerald"
+        tamanho="sm"
+        zIndexClass="z-60"
+        bodyClassName="bg-slate-50/60"
+        headerActions={
+          <button
+            type="button"
+            onClick={() => setPainelFiltroPedidosAberto((prev) => !prev)}
+            aria-expanded={painelFiltroPedidosAberto}
+            className={`h-8 px-2.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 ${
+              painelFiltroPedidosAberto || temFiltroPedidosAtivo
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
+            }`}
+          >
+            <LucideIcons.SlidersHorizontal size={13} />
+            <span>Filtro</span>
+            {temFiltroPedidosAtivo && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+            )}
+          </button>
+        }
+        headerExtra={
+          (comandasOrdenadas.length > 1 || painelFiltroPedidosAberto) && (
+            <div className="space-y-2.5">
+              {comandasOrdenadas.length > 1 && (
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200/70">
                   <button
                     type="button"
                     onClick={() => {
-                      setDrawerSacolaAberto(false);
-                      setEtapaCardapioAberta(false);
+                      setEscopoPedidos('minha');
+                      setBuscaComandaPedidos('');
                     }}
-                    className="h-9 px-3.5 rounded-full bg-amber-900 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                    className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      escopoPedidosEfetivo === 'minha'
+                        ? 'bg-white text-emerald-800 shadow-2xs border border-emerald-200/70'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
                   >
-                    Selecionar
+                    <LucideIcons.UserCheck size={13} className="shrink-0" />
+                    <span className="truncate">Minha comanda</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEscopoPedidos('todas')}
+                    className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      escopoPedidosEfetivo !== 'minha'
+                        ? 'bg-white text-emerald-800 shadow-2xs border border-emerald-200/70'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <LucideIcons.Users size={13} className="shrink-0" />
+                    <span className="truncate">Por comanda ({comandasOrdenadas.length})</span>
                   </button>
                 </div>
-              ) : (
-                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-emerald-700">
-                      {modoComandaEfetivo === 'autorizada'
-                        ? 'Enviando para sua comanda'
-                        : 'Abrindo comanda individual'}
-                    </p>
-                    <p className="text-sm font-bold text-slate-900 truncate mt-0.5">
-                      {rotuloComandaAtiva}
-                    </p>
+              )}
+
+              <div className={`qr-collapse ${painelFiltroPedidosAberto ? 'qr-collapse-open' : ''}`}>
+                <div className="qr-collapse-inner">
+                  {painelFiltroPedidosAberto && (
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-600">
+                          Status do preparo
+                        </span>
+                        {temFiltroPedidosAtivo && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFiltroStatusPedido('todos');
+                              setBuscaComandaPedidos('');
+                              if (
+                                escopoPedidosEfetivo !== 'minha' &&
+                                escopoPedidosEfetivo !== 'todas'
+                              ) {
+                                setEscopoPedidos('todas');
+                              }
+                            }}
+                            className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                          >
+                            Limpar filtros
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        {(
+                          [
+                            { id: 'todos', label: 'Todos', qtd: contadoresStatusPedidos.todos },
+                            { id: 'pronto', label: 'Prontos', qtd: contadoresStatusPedidos.pronto },
+                            {
+                              id: 'preparo',
+                              label: 'Preparando',
+                              qtd: contadoresStatusPedidos.preparo
+                            },
+                            { id: 'pendente', label: 'Na fila', qtd: contadoresStatusPedidos.pendente },
+                            {
+                              id: 'entregue',
+                              label: 'Entregues',
+                              qtd: contadoresStatusPedidos.entregue
+                            }
+                          ] as const
+                        ).map((st) => {
+                          const ativo = filtroStatusPedido === st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => setFiltroStatusPedido(st.id)}
+                              className={`h-7 px-2.5 rounded-full text-xs font-medium whitespace-nowrap border inline-flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0 ${
+                                ativo
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              <span>{st.label}</span>
+                              <span
+                                className={`tabular-nums text-xs ${
+                                  ativo ? 'text-slate-300' : 'text-slate-400'
+                                }`}
+                              >
+                                {st.qtd}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {comandasOrdenadas.length > 1 && (
+                        <div className="space-y-2 pt-2 border-t border-slate-200/70">
+                          {comandasOrdenadas.length > 4 && (
+                            <div className="relative">
+                              <LucideIcons.Search
+                                size={14}
+                                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                              />
+                              <input
+                                type="search"
+                                value={buscaComandaPedidos}
+                                onChange={(e) => setBuscaComandaPedidos(e.target.value)}
+                                placeholder="Filtrar comanda por nome ou ficha..."
+                                className="w-full h-8 pl-8 pr-7 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:border-emerald-500 outline-none"
+                              />
+                              {buscaComandaPedidos && (
+                                <button
+                                  type="button"
+                                  onClick={() => setBuscaComandaPedidos('')}
+                                  aria-label="Limpar busca de comanda"
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                >
+                                  <LucideIcons.X size={13} />
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                            <button
+                              type="button"
+                              onClick={() => setEscopoPedidos('todas')}
+                              className={`h-7 px-2.5 rounded-full text-xs font-medium whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
+                                escopoPedidosEfetivo === 'todas'
+                                  ? 'bg-emerald-800 text-white border-emerald-800'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              Todas as comandas
+                            </button>
+                            {comandasOrdenadas.map((cmd) => {
+                              const ativa = escopoPedidosEfetivo === cmd.id;
+                              return (
+                                <button
+                                  key={cmd.id}
+                                  type="button"
+                                  onClick={() => setEscopoPedidos(cmd.id)}
+                                  className={`h-7 px-2.5 rounded-full text-xs font-medium whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
+                                    ativa
+                                      ? 'bg-emerald-800 text-white border-emerald-800'
+                                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {cmd.numeroComanda ? `#${cmd.numeroComanda} ` : ''}
+                                  {cmd.nomeCliente || 'Comanda'}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )
+        }
+        footer={
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium text-slate-600">
+                {escopoPedidosEfetivo === 'todas' && gruposPedidosExibidos.length > 1
+                  ? 'Total parcial da mesa'
+                  : 'Subtotal da comanda'}
+              </span>
+              <span className="text-base font-bold text-slate-900 tabular-nums">
+                {formatarMoeda(subtotalPedidosExibicao)}
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">
+              Fechamento realizado com o garçom ou no caixa.
+            </p>
+          </div>
+        }
+      >
+        {(() => {
+          const modoAgrupado =
+            escopoPedidosEfetivo === 'todas' && gruposPedidosExibidos.length > 1;
+          const totalItensFiltradosVisiveis = gruposPedidosExibidos.reduce(
+            (acc, g) => acc + g.itensFiltrados.length,
+            0
+          );
+
+          if (!modoAgrupado) {
+            const grupoAtual = gruposPedidosExibidos[0];
+            const itensLista = grupoAtual ? grupoAtual.itensFiltrados : [];
+            const totalItensGrupo = grupoAtual ? grupoAtual.itens.length : 0;
+
+            return (
+              <div className="space-y-3">
+                {/* Cabeçalho compacto da comanda selecionada */}
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex items-center justify-between gap-2.5 shadow-2xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs font-bold flex items-center justify-center shrink-0">
+                      {grupoAtual ? grupoAtual.iniciais : 'CM'}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">
+                        {grupoAtual ? grupoAtual.rotulo : rotuloComandaAtiva}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {totalItensGrupo === 1 ? '1 item pedido' : `${totalItensGrupo} itens pedidos`}
+                      </p>
+                    </div>
                   </div>
+
                   <button
                     type="button"
-                    disabled={enviandoPedido}
                     onClick={() => {
-                      setDrawerSacolaAberto(false);
+                      setDrawerPedidosAberto(false);
                       setEtapaCardapioAberta(false);
                     }}
-                    className="h-8 px-3 rounded-full bg-white hover:bg-slate-50 border border-emerald-200 text-xs font-semibold text-emerald-800 shrink-0 cursor-pointer"
+                    className="h-8 px-3 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-emerald-700 shrink-0 cursor-pointer transition-colors"
                   >
                     Trocar
                   </button>
                 </div>
-              )}
 
-              {erroAcao && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 flex items-start gap-2 text-xs text-rose-700">
-                  <LucideIcons.AlertCircle size={15} className="shrink-0 mt-0.5" />
-                  <span>{erroAcao}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="px-4 py-3.5 border-t border-slate-100 bg-slate-50/50 space-y-2.5">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-600">Total do pedido</span>
-                <span className="font-bold text-slate-900 tabular-nums">
-                  {formatarMoeda(subtotalSacola)}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                disabled={enviandoPedido}
-                onClick={() => void handleEnviarPedido()}
-                className="w-full h-12 rounded-full bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all"
-              >
-                {enviandoPedido ? (
-                  <>
-                    <LucideIcons.Loader2 size={16} className="animate-spin" />
-                    <span>Enviando pedido...</span>
-                  </>
-                ) : modoComandaEfetivo === 'consulta' ? (
-                  <>
-                    <LucideIcons.UserPlus size={15} />
-                    <span>Selecionar comanda para enviar</span>
-                  </>
-                ) : (
-                  <>
-                    <LucideIcons.Send size={15} />
-                    <span>Enviar pedido para preparo</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Centralizado e Limpo: Meus Pedidos */}
-      {drawerPedidosAberto && (
-        <div
-          className="animate-qr-backdrop fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setDrawerPedidosAberto(false)}
-        >
-          <div
-            className="animate-qr-modal w-full max-w-md max-h-full bg-white rounded-3xl border border-slate-200/80 ring-1 ring-slate-900/5 shadow-2xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Cabeçalho limpo */}
-            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-2xl bg-slate-50 border border-slate-200/80 text-slate-700 flex items-center justify-center shrink-0">
-                  <LucideIcons.ReceiptText size={17} />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Meus Pedidos</h3>
-                  <p className="text-xs text-slate-500">Mesa {numeroMesaFmt}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerPedidosAberto(false)}
-                aria-label="Fechar pedidos"
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-              >
-                <LucideIcons.X size={16} />
-              </button>
-            </div>
-
-            {/* Barra de comanda ativa + PIN compacto */}
-            <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide min-w-0">
-                {comandasAutorizadas.length > 0 ? (
-                  comandasAutorizadas.map((cmd) => {
-                    const ativa = cmd.id === comandaSelecionadaAtual?.id;
-                    return (
+                {itensLista.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200/80 py-7 px-4 text-center space-y-2 shadow-2xs">
+                    <IlustracaoPedidosVazios />
+                    <p className="text-sm font-semibold text-slate-800">
+                      {totalItensGrupo > 0 && temFiltroPedidosAtivo
+                        ? 'Nenhum pedido neste filtro'
+                        : 'Nenhum pedido enviado'}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {totalItensGrupo > 0 && temFiltroPedidosAtivo
+                        ? 'Altere ou limpe o filtro acima para visualizar os itens.'
+                        : 'Escolha itens do cardápio para acompanhar o preparo aqui.'}
+                    </p>
+                    {totalItensGrupo > 0 && temFiltroPedidosAtivo && (
                       <button
-                        key={cmd.id}
                         type="button"
-                        onClick={() => setComandaAtivaId(cmd.id)}
-                        className={`h-7 px-3 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
-                          ativa
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                        }`}
+                        onClick={() => {
+                          setFiltroStatusPedido('todos');
+                          setBuscaComandaPedidos('');
+                        }}
+                        className="h-8 px-3.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
                       >
-                        {cmd.numeroComanda ? `#${cmd.numeroComanda} ` : ''}
-                        {cmd.nomeCliente || 'Comanda'}
+                        Limpar filtro
                       </button>
-                    );
-                  })
+                    )}
+                  </div>
                 ) : (
-                  <span className="text-xs font-medium text-slate-600 truncate">
-                    {rotuloComandaAtiva}
-                  </span>
+                  <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden shadow-2xs">
+                    {itensLista.map((item) => {
+                      const statusBadge = rotuloStatusPreparo(item.statusCozinha);
+                      return (
+                        <div
+                          key={item.id}
+                          className="p-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-8 h-8 rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-800 flex items-center justify-center shrink-0 tabular-nums">
+                              {item.quantidade}x
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate">
+                                {item.produto.nome}
+                              </p>
+                              {item.observacao && (
+                                <p className="text-xs text-sky-700 mt-0.5 truncate">
+                                  Obs.: {item.observacao}
+                                </p>
+                              )}
+                              <p className="text-xs text-slate-500 tabular-nums mt-0.5">
+                                {formatarMoeda(Number(item.produto.preco || 0) * item.quantidade)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border shrink-0 ${statusBadge.classe}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.ponto}`} />
+                            <span>{statusBadge.texto}</span>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
+            );
+          }
 
-              {dados.codigo_mesa_compartilhavel && (
-                <span
-                  title="PIN de 4 dígitos para compartilhar com acompanhantes na mesma mesa"
-                  className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs font-semibold tabular-nums shrink-0"
+          if (gruposPedidosExibidos.length === 0 || (temFiltroPedidosAtivo && totalItensFiltradosVisiveis === 0)) {
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200/80 py-7 px-4 text-center space-y-2 shadow-2xs">
+                <IlustracaoPedidosVazios />
+                <p className="text-sm font-semibold text-slate-800">
+                  Nenhum pedido neste filtro
+                </p>
+                <p className="text-xs text-slate-400">
+                  Ajuste a busca ou o filtro de status para visualizar outras comandas.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFiltroStatusPedido('todos');
+                    setBuscaComandaPedidos('');
+                    setEscopoPedidos('todas');
+                  }}
+                  className="h-8 px-3.5 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
                 >
-                  PIN {dados.codigo_mesa_compartilhavel}
-                </span>
-              )}
-            </div>
+                  Limpar filtros
+                </button>
+              </div>
+            );
+          }
 
-            {/* Lista de itens pedidos */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {itensComandaExibicao.length === 0 ? (
-                <div className="py-8 text-center space-y-2">
-                  <div className="w-11 h-11 rounded-2xl bg-slate-50 border border-slate-200/80 text-slate-400 flex items-center justify-center mx-auto">
-                    <LucideIcons.UtensilsCrossed size={20} />
-                  </div>
-                  <p className="text-sm font-semibold text-slate-800">Nenhum pedido enviado</p>
-                  <p className="text-xs text-slate-400">
-                    Escolha itens do cardápio para acompanhar o preparo aqui.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {itensComandaExibicao.map((item) => {
-                    const statusBadge = rotuloStatusPreparo(item.statusCozinha);
-                    return (
-                      <div
-                        key={item.id}
-                        className="p-3 rounded-2xl bg-slate-50/80 border border-slate-200/60 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-8 h-8 rounded-xl bg-white border border-slate-200/80 text-xs font-bold text-slate-800 flex items-center justify-center shrink-0 tabular-nums">
-                            {item.quantidade}x
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 truncate">
-                              {item.produto.nome}
-                            </p>
-                            {item.observacao && (
-                              <p className="text-xs text-sky-700 mt-0.5 truncate">
-                                Obs.: {item.observacao}
-                              </p>
-                            )}
-                            <p className="text-xs text-slate-500 tabular-nums mt-0.5">
-                              {formatarMoeda(Number(item.produto.preco || 0) * item.quantidade)}
-                            </p>
-                          </div>
-                        </div>
+          return (
+            <div className="space-y-2.5">
+              {gruposPedidosExibidos.map((grupo) => {
+                if (filtroStatusPedido !== 'todos' && grupo.itensFiltrados.length === 0) {
+                  return null;
+                }
+                const recolhida = comandasRecolhidasPedidos.includes(grupo.id);
 
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-semibold border shrink-0 ${statusBadge.classe}`}
-                        >
-                          {statusBadge.texto}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Ação discreta sob demanda para vincular/trocar comanda */}
-              {comandasNaoAutorizadas.length > 0 && (
-                <div className="pt-1">
-                  {!mostrarVinculoManual ? (
+                return (
+                  <section
+                    key={grupo.id}
+                    className={`bg-white rounded-2xl border overflow-hidden shadow-2xs transition-colors ${
+                      grupo.ehMinha ? 'border-emerald-200/90' : 'border-slate-200/80'
+                    }`}
+                  >
                     <button
                       type="button"
-                      onClick={() => {
-                        setErroAcao(null);
-                        setMostrarVinculoManual(true);
-                      }}
-                      className="w-full py-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={() => alternarComandaRecolhida(grupo.id)}
+                      aria-expanded={!recolhida}
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 hover:bg-slate-50/70 transition-colors cursor-pointer text-left"
                     >
-                      <LucideIcons.Plus size={13} />
-                      <span>Vincular ou trocar comanda</span>
-                    </button>
-                  ) : (
-                    <div className="animate-qr-stage rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs font-semibold text-slate-700">
-                          Vincular comanda da mesa
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setMostrarVinculoManual(false)}
-                          className="text-xs text-slate-400 hover:text-slate-700 cursor-pointer"
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-8 h-8 rounded-xl border text-xs font-bold flex items-center justify-center shrink-0 ${
+                            grupo.ehMinha
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-slate-50 border-slate-200/80 text-slate-700'
+                          }`}
                         >
-                          Cancelar
-                        </button>
+                          {grupo.iniciais}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                              {grupo.rotulo}
+                            </p>
+                            {grupo.ehMinha && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold leading-none shrink-0">
+                                Sua
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-400">
+                            {grupo.itensFiltrados.length}{' '}
+                            {grupo.itensFiltrados.length === 1 ? 'item' : 'itens'}
+                          </p>
+                        </div>
                       </div>
-                      <select
-                        value={comandaExistenteAlvo || comandasNaoAutorizadas[0].id}
-                        onChange={(e) => setComandaExistenteAlvo(e.target.value)}
-                        className="w-full h-9 px-3 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800 outline-none"
-                      >
-                        {comandasNaoAutorizadas.map((cmd) => (
-                          <option key={cmd.id} value={cmd.id}>
-                            {cmd.numeroComanda ? `#${cmd.numeroComanda} ` : ''}
-                            {cmd.nomeCliente || 'Comanda da Mesa'}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={4}
-                          value={codigoMesaInput}
-                          onChange={(e) => setCodigoMesaInput(e.target.value.replace(/\D/g, ''))}
-                          placeholder="PIN 4 dígitos"
-                          className="flex-1 h-9 px-3 rounded-xl bg-white border border-slate-200 text-sm text-center font-semibold tracking-widest text-slate-900 tabular-nums outline-none"
-                        />
-                        <button
-                          type="button"
-                          disabled={vinculandoComanda || codigoMesaInput.trim().length !== 4}
-                          onClick={() =>
-                            void handleVincularComandaExistente(
-                              comandaExistenteAlvo || comandasNaoAutorizadas[0].id,
-                              codigoMesaInput
-                            )
-                          }
-                          className="h-9 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-                        >
-                          {vinculandoComanda ? 'Validando...' : 'Vincular'}
-                        </button>
-                      </div>
-                      {erroAcao && <p className="text-xs text-rose-600">{erroAcao}</p>}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
 
-            {/* Rodapé de Subtotal */}
-            <div className="border-t border-slate-100 bg-slate-50/50 px-4 py-3.5 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-slate-600">Subtotal da comanda</span>
-                <span className="text-base font-bold text-slate-900 tabular-nums">
-                  {formatarMoeda(subtotalMeusPedidos)}
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Fechamento realizado com o garçom ou no caixa.
-              </p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs sm:text-sm font-bold text-slate-900 tabular-nums">
+                          {formatarMoeda(grupo.subtotal)}
+                        </span>
+                        <LucideIcons.ChevronDown
+                          size={15}
+                          className={`text-slate-400 transition-transform duration-200 ${
+                            recolhida ? '' : 'rotate-180'
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    <div className={`qr-collapse ${!recolhida ? 'qr-collapse-open' : ''}`}>
+                      <div className="qr-collapse-inner">
+                        {grupo.itensFiltrados.length === 0 ? (
+                          <div className="px-3.5 py-3 border-t border-slate-100 text-xs text-slate-400">
+                            Nenhum item enviado nesta comanda ainda.
+                          </div>
+                        ) : (
+                          <div className="border-t border-slate-100 divide-y divide-slate-100">
+                            {grupo.itensFiltrados.map((item) => {
+                              const statusBadge = rotuloStatusPreparo(item.statusCozinha);
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-800 flex items-center justify-center shrink-0 tabular-nums">
+                                      {item.quantidade}x
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                                        {item.produto.nome}
+                                      </p>
+                                      {item.observacao && (
+                                        <p className="text-xs text-sky-700 truncate">
+                                          Obs.: {item.observacao}
+                                        </p>
+                                      )}
+                                      <p className="text-xs text-slate-500 tabular-nums">
+                                        {formatarMoeda(
+                                          Number(item.produto.preco || 0) * item.quantidade
+                                        )}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border shrink-0 ${statusBadge.classe}`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${statusBadge.ponto}`}
+                                    />
+                                    <span>{statusBadge.texto}</span>
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                );
+              })}
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
+      </ModalBase>
     </div>
   );
 }

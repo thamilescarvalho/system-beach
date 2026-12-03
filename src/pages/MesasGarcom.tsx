@@ -3,9 +3,11 @@ import { useContext, useState, useEffect, useMemo, useCallback, useRef } from 'r
 import { AppContext } from '../context/AppContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Header } from '../components/Header';
+import { GuardaSolOctogono } from '../components/GuardaSolOctogono';
+import { ModalBase } from '../components/ModalBase';
+import { ModalConfirmacao } from '../components/ModalConfirmacao';
 import type { Mesa } from '../types';
 import * as LucideIcons from '../utils/lucideIcons';
-import { ModalConfirmacao } from '../components/ModalConfirmacao';
 import { podeAcessarMesa } from '../utils/permissoes';
 import {
   OFFSET_COMANDA_AVULSA,
@@ -286,208 +288,202 @@ export function MesasGarcom() {
       )}
 
       {/* Modal de Alerta / Acesso Negado */}
-      {alerta && (
-        <div className="fixed inset-0 z-100 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200 font-sans">
-          <div className="absolute inset-0" onClick={() => setAlerta(null)} />
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-2xl border border-slate-100 w-full max-w-[90vw] sm:max-w-sm max-h-[85dvh] overflow-y-auto relative z-10 flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
-            <div className="w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center mb-4 text-rose-500 shadow-inner">
-              <LucideIcons.Lock size={24} strokeWidth={2.5} />
-            </div>
-            <h4 className="text-base font-black text-slate-900 mb-1.5 uppercase tracking-tight">
-              Atenção
-            </h4>
-            <p className="text-sm font-medium text-slate-500 mb-6">{alerta}</p>
-            <button
-              type="button"
-              onClick={() => setAlerta(null)}
-              className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold tracking-widest uppercase py-3.5 rounded-4xl text-xs transition-all active:scale-95 shadow-lg shadow-slate-900/20 cursor-pointer"
-            >
-              Entendi
-            </button>
-          </div>
-        </div>
-      )}
+      <ModalBase
+        aberto={Boolean(alerta)}
+        onFechar={() => setAlerta(null)}
+        titulo="Acesso Restrito"
+        subtitulo="Guarda-sol em atendimento"
+        icone={<LucideIcons.Lock size={18} />}
+        tomIcone="rose"
+        tamanho="xs"
+        zIndexClass="z-80"
+        footer={
+          <button
+            type="button"
+            onClick={() => setAlerta(null)}
+            className="w-full h-11 rounded-full bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs uppercase tracking-wider transition-all active:scale-95 cursor-pointer"
+          >
+            Entendi
+          </button>
+        }
+      >
+        <p className="text-sm text-slate-600 leading-relaxed text-center py-1">{alerta}</p>
+      </ModalBase>
 
       {/* Modal: Abrir Mesa / Guarda-Sol Livre (apenas Nome do Cliente) */}
-      {modalAberturaMesa.aberto && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/45 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
-          <div
-            className="absolute inset-0"
-            onClick={() => !abrindoMesa && setModalAberturaMesa({ aberto: false })}
-          />
-          <div className="relative z-10 w-full max-w-[92vw] sm:max-w-md max-h-[85dvh] overflow-y-auto rounded-3xl bg-white/95 backdrop-blur-md border border-slate-200/90 ring-1 ring-white/80 shadow-2xl p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-200">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-6 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent"
-            />
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-linear-to-b from-emerald-50 to-emerald-100/80 border border-emerald-200/80 text-emerald-700 shadow-xs flex items-center justify-center shrink-0">
-                  <LucideIcons.Umbrella size={20} strokeWidth={2} />
-                </div>
-                <div className="min-w-0">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 block">
-                    Mesa / Guarda-Sol {String(modalAberturaMesa.numeroMesaAlvo ?? '').padStart(2, '0')}
-                  </span>
-                  <h3 className="text-sm font-bold text-slate-900 tracking-tight truncate">
-                    Identificar Cliente
-                  </h3>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={abrindoMesa}
-                onClick={() => setModalAberturaMesa({ aberto: false })}
-                aria-label="Fechar"
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-              >
-                <LucideIcons.X size={15} />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block mb-1.5">
-                  Nome do Cliente <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={clienteInput}
-                  onChange={(e) => {
-                    setClienteInput(e.target.value);
-                    setErroAbertura(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleConfirmarAberturaMesa();
-                    }
-                  }}
-                  placeholder="Ex: João Silva"
-                  autoFocus
-                  className="w-full h-11 px-4 rounded-2xl bg-slate-50 focus:bg-white border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-900 uppercase outline-none transition-all"
-                />
-              </div>
-
-              {erroAbertura && (
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-start gap-2">
-                  <LucideIcons.AlertCircle size={14} className="shrink-0 mt-0.5" />
-                  <span>{erroAbertura}</span>
-                </div>
+      <ModalBase
+        aberto={modalAberturaMesa.aberto}
+        onFechar={() => setModalAberturaMesa({ aberto: false })}
+        bloqueado={abrindoMesa}
+        titulo="Identificar Cliente"
+        subtitulo={`Guarda-Sol ${String(modalAberturaMesa.numeroMesaAlvo ?? '').padStart(2, '0')}`}
+        icone={<LucideIcons.Umbrella size={18} />}
+        tomIcone="emerald"
+        tamanho="sm"
+        zIndexClass="z-60"
+        footer={
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              disabled={abrindoMesa}
+              onClick={() => setModalAberturaMesa({ aberto: false })}
+              className="flex-1 h-11 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={abrindoMesa}
+              onClick={() => void handleConfirmarAberturaMesa()}
+              className="flex-1 h-11 rounded-full bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all duration-200 disabled:opacity-60 cursor-pointer"
+            >
+              {abrindoMesa ? (
+                <>
+                  <LucideIcons.Loader2 size={14} className="animate-spin" />
+                  <span>Abrindo...</span>
+                </>
+              ) : (
+                <>
+                  <LucideIcons.Check size={14} strokeWidth={2.5} />
+                  <span>Abrir Mesa</span>
+                </>
               )}
-            </div>
-
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={abrindoMesa}
-                onClick={() => setModalAberturaMesa({ aberto: false })}
-                className="flex-1 h-11 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={abrindoMesa}
-                onClick={() => void handleConfirmarAberturaMesa()}
-                className="flex-[1.5] h-11 rounded-full bg-linear-to-b from-slate-800 to-slate-950 hover:from-slate-700 hover:to-slate-900 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-md shadow-slate-900/20 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 disabled:opacity-60 cursor-pointer"
-              >
-                {abrindoMesa ? (
-                  <>
-                    <LucideIcons.Loader2 size={14} className="animate-spin" />
-                    <span>Abrindo...</span>
-                  </>
-                ) : (
-                  <>
-                    <LucideIcons.Check size={14} strokeWidth={2.5} />
-                    <span>Abrir Mesa</span>
-                  </>
-                )}
-              </button>
-            </div>
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label
+              htmlFor="abertura-cliente-input"
+              className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-1.5"
+            >
+              Nome do Cliente <span className="text-rose-500">*</span>
+            </label>
+            <input
+              id="abertura-cliente-input"
+              type="text"
+              value={clienteInput}
+              onChange={(e) => {
+                setClienteInput(e.target.value);
+                setErroAbertura(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleConfirmarAberturaMesa();
+                }
+              }}
+              placeholder="Ex: João Silva"
+              autoFocus
+              className="w-full h-11 px-4 rounded-2xl bg-slate-50 focus:bg-white border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-900 uppercase outline-none transition-all"
+            />
+          </div>
 
-      {/* Modal Admin */}
-      {modalAdminAberto && isAdmin && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-3.5 sm:p-5 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200 font-sans">
-          <div className="absolute inset-0" onClick={() => setModalAdminAberto(false)} />
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-2xl border border-slate-200 w-full max-w-[90vw] sm:max-w-sm max-h-[85dvh] overflow-y-auto relative z-10 flex flex-col animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-2">
-              <h4 className="text-xs font-bold uppercase text-slate-900 tracking-wider">
-                {mesaEditando ? 'Editar Guarda-Sol' : 'Novo Guarda-Sol'}
-              </h4>
+          {erroAbertura && (
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-start gap-2">
+              <LucideIcons.AlertCircle size={14} className="shrink-0 mt-0.5" />
+              <span>{erroAbertura}</span>
+            </div>
+          )}
+        </div>
+      </ModalBase>
+
+      {/* Modal Admin: Criar / Editar Guarda-Sol */}
+      <ModalBase
+        aberto={modalAdminAberto && isAdmin}
+        onFechar={() => setModalAdminAberto(false)}
+        titulo={mesaEditando ? 'Editar Guarda-Sol' : 'Novo Guarda-Sol'}
+        subtitulo="Número identificador no mapa"
+        icone={
+          <GuardaSolOctogono
+            variante={mesaEditando?.status === 'ocupada' ? 'ocupada' : 'livre'}
+            tamanho="mini"
+          />
+        }
+        tomIcone="none"
+        tamanho="xs"
+        zIndexClass="z-60"
+        footer={
+          <div className="flex gap-2.5">
+            {mesaEditando && (
               <button
                 type="button"
-                onClick={() => setModalAdminAberto(false)}
-                className="w-8 h-8 bg-slate-50 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100 transition-colors active:scale-90 cursor-pointer"
+                onClick={excluirMesa}
+                className="w-11 h-11 bg-white border border-rose-200 text-rose-500 rounded-full flex items-center justify-center hover:bg-rose-50 hover:text-rose-600 transition-colors active:scale-95 shrink-0 cursor-pointer"
+                title="Excluir"
+                aria-label="Excluir guarda-sol"
               >
-                <LucideIcons.X size={18} strokeWidth={2.5} />
+                <LucideIcons.Trash2 size={17} strokeWidth={2.3} />
               </button>
-            </div>
-
-            <label className="text-xs scale-90 origin-center font-bold text-slate-400 uppercase tracking-widest mb-2 block text-center">
+            )}
+            <button
+              type="button"
+              onClick={salvarMesa}
+              className="flex-1 h-11 bg-slate-900 hover:bg-slate-800 shadow-sm text-white font-bold rounded-full text-xs uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <LucideIcons.Check size={15} strokeWidth={2.5} />
+              <span>Salvar</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="admin-numero-guardasol"
+              className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 block text-center"
+            >
               Número da Mesa / Guarda-Sol
             </label>
             <input
+              id="admin-numero-guardasol"
               type="number"
               inputMode="numeric"
               value={numeroMesaInput}
               onChange={(e) => setNumeroMesaInput(e.target.value)}
-              className="w-full bg-slate-100 h-12 rounded-3xl outline-none focus:border-slate-500 focus:bg-white focus:ring-4 focus:ring-slate-100 font-bold text-xl text-center text-slate-800 border border-slate-200 transition-all placeholder:text-slate-400 mb-4"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void salvarMesa();
+                }
+              }}
+              className="w-full bg-slate-50 h-12 rounded-2xl outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 font-bold text-xl text-center text-slate-900 border border-slate-200 transition-all tabular-nums"
               autoFocus
             />
+          </div>
 
-            {mesaEditando && (
-              <div className="mb-4 rounded-2xl bg-slate-50 border border-slate-200/80 p-3 flex items-center justify-between gap-2">
-                <div className="text-xs text-slate-600">
-                  <p className="font-semibold text-slate-800">QR Code desta mesa</p>
-                  {mesaEditando.status === 'ocupada' && mesaEditando.codigoMesa ? (
-                    <p className="tabular-nums text-emerald-700 font-medium">
-                      PIN atual: {mesaEditando.codigoMesa}
-                    </p>
-                  ) : (
-                    <p className="text-slate-400">Baixar ou imprimir plaquinha</p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModalAdminAberto(false);
-                    navigate('/admin/qrcodes');
-                  }}
-                  className="h-8 px-3 rounded-full bg-white hover:bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          {mesaEditando && (
+            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 flex items-center justify-between gap-2">
+              <div className="text-xs text-slate-600">
+                <p className="font-semibold text-slate-800">QR Code desta mesa</p>
+                <p
+                  className={
+                    mesaEditando.qrAtivo === false
+                      ? 'text-slate-400'
+                      : 'text-emerald-700 font-medium'
+                  }
                 >
-                  <LucideIcons.QrCode size={13} />
-                  <span>Gerenciar</span>
-                </button>
+                  {mesaEditando.qrAtivo === false
+                    ? 'QR Code pausado'
+                    : 'QR Code ativo · Plaquinha pronta'}
+                </p>
               </div>
-            )}
-
-            <div className="flex gap-3">
-              {mesaEditando && (
-                <button
-                  type="button"
-                  onClick={excluirMesa}
-                  className="w-12 h-11 bg-white border border-rose-200 text-rose-500 rounded-4xl flex items-center justify-center hover:bg-rose-50 hover:text-rose-600 transition-colors active:scale-95 shrink-0 cursor-pointer"
-                  title="Excluir"
-                >
-                  <LucideIcons.Trash2 size={18} strokeWidth={2.5} />
-                </button>
-              )}
               <button
                 type="button"
-                onClick={salvarMesa}
-                className="flex-1 h-11 bg-linear-to-r from-slate-700 to-slate-800 hover:from-slate-800 hover:to-slate-900 shadow-lg shadow-slate-500/20 text-white font-bold rounded-4xl text-xs uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => {
+                  setModalAdminAberto(false);
+                  navigate('/admin/qrcodes');
+                }}
+                className="h-8 px-3 rounded-full bg-white hover:bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
-                <LucideIcons.Check size={16} strokeWidth={3} /> Salvar
+                <LucideIcons.QrCode size={13} />
+                <span>Gerenciar</span>
               </button>
             </div>
-          </div>
+          )}
         </div>
-      )}
+      </ModalBase>
 
       {/* Conteúdo Principal */}
       <div className="pt-20 md:pt-22 pb-24 md:pb-10 md:pl-18 flex flex-col items-center w-full">
@@ -520,7 +516,7 @@ export function MesasGarcom() {
                 >
                   <span>{f.label}</span>
                   <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums leading-none ${
+                    className={`px-1.5 py-0.5 rounded-full text-xs font-semibold tabular-nums leading-none ${
                       ativo
                         ? 'bg-white/20 text-white'
                         : f.id === 'prontas' && f.qtd > 0
@@ -535,7 +531,7 @@ export function MesasGarcom() {
             })}
           </div>
 
-          {/* GRADE DE GUARDA-SÓIS / MESAS */}
+          {/* GRADE DE GUARDA-SÓIS OCTOGONAIS */}
           <section className="space-y-2.5">
             {mesasFiltradas.length === 0 ? (
                 <div className="w-full bg-white/85 border border-dashed border-slate-300 rounded-3xl py-12 px-4 text-center flex flex-col items-center gap-2">
@@ -545,90 +541,98 @@ export function MesasGarcom() {
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2 sm:gap-3 md:gap-3.5 w-full">
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5 sm:gap-3.5 w-full">
                   {mesasFiltradas.map((mesa) => {
                     const isOcupada = mesa.status === 'ocupada';
                     const isBloqueada = isOcupada && !podeAcessarMesa(garcomLogado, mesa);
                     const temAlerta =
                       !isBloqueada && mesa.itens.some((item) => item.statusCozinha === 'pronto');
                     const qtdComandas = isOcupada ? extrairSubcomandasDaMesa(mesa).length : 0;
+                    const numeroFmt = String(mesa.numero).padStart(2, '0');
 
-                    const baseBtnClass =
-                      'relative aspect-square rounded-2xl p-1.5 sm:p-2 flex flex-col items-center justify-between transition-all duration-300 ease-out hover:-translate-y-1 active:scale-95 active:translate-y-0 overflow-hidden border w-full shadow-xs cursor-pointer';
+                    const variante = temAlerta
+                      ? 'pronta'
+                      : isBloqueada
+                        ? 'bloqueada'
+                        : isOcupada
+                          ? 'ocupada'
+                          : 'livre';
 
-                    let corBtn =
-                      'bg-white border-slate-300 hover:border-slate-400 hover:shadow-md hover:shadow-slate-200/60';
-                    let corTextoNum = 'text-slate-800';
-                    let corTextoStatus = 'text-slate-400';
+                    const estiloCard = temAlerta
+                      ? 'bg-amber-50/60 border-amber-400 ring-2 ring-amber-400/25 shadow-sm hover:-translate-y-1 hover:shadow-md active:scale-90 cursor-pointer group'
+                      : isBloqueada
+                        ? 'bg-slate-50/90 border-slate-200/80 opacity-65 cursor-not-allowed'
+                        : isOcupada
+                          ? 'bg-white border-emerald-300/90 hover:border-emerald-500 shadow-xs hover:-translate-y-1 hover:shadow-md active:scale-90 cursor-pointer group'
+                          : 'bg-white border-slate-200/90 hover:border-emerald-300 shadow-xs hover:-translate-y-1 hover:shadow-md active:scale-90 cursor-pointer group';
 
-                    if (temAlerta) {
-                      corBtn =
-                        'bg-linear-to-br from-yellow-400 to-amber-500 border-yellow-500 shadow-md shadow-yellow-500/30 hover:shadow-xl hover:shadow-yellow-500/40 animate-pulse';
-                      corTextoNum = 'text-white';
-                      corTextoStatus = 'text-yellow-50';
-                    } else if (isBloqueada) {
-                      corBtn =
-                        'bg-slate-100 border-slate-300 opacity-60 cursor-not-allowed hover:translate-y-0 active:scale-100';
-                      corTextoNum = 'text-slate-400';
-                      corTextoStatus = 'text-slate-400';
-                    } else if (isOcupada) {
-                      corBtn =
-                        'bg-linear-to-br from-green-500 to-green-700 border-green-600 shadow-md shadow-green-600/25 hover:shadow-xl hover:shadow-green-600/40';
-                      corTextoNum = 'text-white';
-                      corTextoStatus = 'text-green-50';
-                    }
+                    const estiloMedalhao = temAlerta
+                      ? 'border-amber-300 text-amber-950'
+                      : isBloqueada
+                        ? 'border-slate-200 text-slate-400'
+                        : isOcupada
+                          ? 'border-emerald-300 text-emerald-950'
+                          : 'border-slate-200/90 text-slate-900';
+
+                    const estiloRodape = temAlerta
+                      ? 'font-semibold text-amber-900'
+                      : isBloqueada
+                        ? 'font-medium text-slate-400'
+                        : isOcupada
+                          ? 'font-semibold text-emerald-900'
+                          : 'font-medium text-slate-400';
 
                     return (
-                      <div key={mesa.id} className="relative group">
+                      <div key={mesa.id} className="relative">
                         <button
                           type="button"
                           onClick={() => handleMesaClick(mesa)}
-                          className={`${baseBtnClass} ${corBtn}`}
+                          aria-label={`Guarda-Sol ${numeroFmt}`}
+                          className={`relative aspect-square rounded-3xl p-2 sm:p-2.5 flex flex-col items-center justify-between border umbrella-tile select-none overflow-hidden w-full ${estiloCard}`}
                         >
-                          <div className="absolute inset-x-0 top-0 h-1/2 bg-linear-to-b from-white/15 to-transparent pointer-events-none" />
-
-                          {/* Topo do Card */}
-                          <div className="w-full flex justify-between items-center h-3.5 px-0.5 relative z-10">
+                          {/* Indicadores superiores */}
+                          <div className="w-full flex items-center justify-between px-0.5 min-h-5 relative z-10">
                             {temAlerta ? (
-                              <span className="w-2 h-2 bg-white rounded-full shadow-xs animate-ping" />
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold leading-none">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
+                                <span className="hidden sm:inline">Pronto</span>
+                              </span>
                             ) : isBloqueada ? (
-                              <LucideIcons.Lock size={11} className="opacity-40" />
+                              <LucideIcons.Lock size={12} className="text-slate-400" />
                             ) : qtdComandas > 1 ? (
-                              <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-white text-[9px] font-bold leading-none">
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-bold leading-none tabular-nums">
                                 {qtdComandas}x
                               </span>
+                            ) : isOcupada ? (
+                              <span className="w-2 h-2 rounded-full bg-emerald-500" />
                             ) : (
                               <span />
                             )}
+
+                            {isAdmin && <span className="w-5 shrink-0" />}
                           </div>
 
-                          {/* Número Central */}
-                          <div className="flex-1 flex items-center justify-center w-full relative z-10">
-                            <span
-                              className={`text-lg sm:text-2xl font-bold tracking-tight drop-shadow-xs leading-none tabular-nums ${corTextoNum}`}
+                          {/* Cúpula octogonal com medalhão central */}
+                          <div className="relative flex-1 w-full flex items-center justify-center">
+                            <GuardaSolOctogono variante={variante} />
+                            <div
+                              className={`absolute w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/95 border shadow-2xs flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${estiloMedalhao}`}
                             >
-                              {mesa.numero}
-                            </span>
+                              <span className="text-base sm:text-lg font-bold tracking-tight tabular-nums leading-none">
+                                {numeroFmt}
+                              </span>
+                            </div>
                           </div>
 
-                          {/* Rodapé */}
-                          <div className="h-4 w-full flex items-center justify-center min-w-0 relative z-10">
-                            {isOcupada ? (
-                              <span
-                                className={`text-xs scale-75 origin-center font-bold uppercase w-full flex items-center justify-center gap-1 min-w-0 whitespace-nowrap ${corTextoStatus}`}
-                              >
-                                <LucideIcons.User size={11} strokeWidth={2.5} className="shrink-0" />
-                                <span className="truncate">
-                                  {qtdComandas > 1
-                                    ? `${qtdComandas} COMANDAS`
-                                    : mesa.nomeCliente || 'S/N'}
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="text-xs scale-75 origin-center font-bold uppercase tracking-wider opacity-60 text-center truncate whitespace-nowrap">
-                                Livre
-                              </span>
-                            )}
+                          {/* Identificação do cliente / status */}
+                          <div className="w-full flex items-center justify-center min-w-0 px-1 relative z-10">
+                            <span className={`text-xs truncate max-w-full leading-tight ${estiloRodape}`}>
+                              {isOcupada
+                                ? qtdComandas > 1
+                                  ? `${qtdComandas} comandas`
+                                  : mesa.nomeCliente || 'Ocupada'
+                                : 'Livre'}
+                            </span>
                           </div>
                         </button>
 
@@ -637,14 +641,10 @@ export function MesasGarcom() {
                           <button
                             type="button"
                             onClick={(e) => abrirModalEditar(mesa, e)}
-                            aria-label={`Editar mesa ${mesa.numero}`}
-                            className={`absolute top-1.5 right-1.5 w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center transition-all duration-200 z-20 hover:scale-110 active:scale-90 cursor-pointer ${
-                              isOcupada
-                                ? 'bg-black/20 hover:bg-black/30 text-white'
-                                : 'bg-slate-100 hover:bg-slate-200 text-slate-500'
-                            }`}
+                            aria-label={`Editar guarda-sol ${numeroFmt}`}
+                            className="absolute top-2 right-2 w-6 h-6 rounded-full bg-white/90 hover:bg-slate-100 border border-slate-200/80 text-slate-500 hover:text-slate-800 shadow-2xs flex items-center justify-center transition-all duration-200 z-20 hover:scale-110 active:scale-90 cursor-pointer"
                           >
-                            <LucideIcons.Pencil size={10} strokeWidth={2.5} />
+                            <LucideIcons.Pencil size={11} strokeWidth={2.2} />
                           </button>
                         )}
                       </div>
