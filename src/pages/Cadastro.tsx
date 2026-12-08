@@ -14,6 +14,7 @@ import {
   validarEmail
 } from '../utils/validadores';
 import { obterUrlRedirecionamentoAuth } from '../utils/configuracoesSaaS';
+import { srcSetResponsivo } from '../utils/imagensResponsivas';
 
 export function Cadastro() {
   const navigate = useNavigate();
@@ -224,7 +225,9 @@ export function Cadastro() {
         className="pointer-events-none fixed inset-0 overflow-hidden"
       >
         <img
-          src="/praia-wireframe-hero.jpg"
+          src="/praia-wireframe-hero.webp"
+          srcSet={srcSetResponsivo('/praia-wireframe-hero.webp', 1376)}
+          sizes="100vw"
           alt=""
           className="w-full h-full object-cover object-bottom-right opacity-25 mix-blend-multiply"
         />
@@ -277,7 +280,7 @@ export function Cadastro() {
                           className="pointer-events-none absolute inset-0 overflow-hidden"
                         >
                           <img
-                            src="/wireframe-ancora-5d.jpg"
+                            src="/wireframe-ancora-5d-768.webp"
                             alt=""
                             className="w-full h-full object-cover object-right opacity-25 invert mix-blend-screen scale-105"
                           />

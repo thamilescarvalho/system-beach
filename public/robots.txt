@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /master
+Disallow: /painel
+Disallow: /mesas
+Disallow: /comanda/
+Disallow: /cozinha
+Disallow: /perfil
+Disallow: /assinatura-pendente
+
+Sitemap: https://www.t-systembeach.com.br/sitemap.xml

@@ -135,7 +135,7 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
                   <h2 className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight font-sans">
                     Privacidade & Cookies
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 text-[10px] font-semibold uppercase tracking-wider text-slate-500 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 text-[10px] font-semibold uppercase tracking-wider text-slate-600 shrink-0">
                     LGPD
                   </span>
                 </div>

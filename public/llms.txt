@@ -1,0 +1,13 @@
+# T-System Beach
+
+> Sistema SaaS de gestão para barracas de praia, quiosques e bares: mapa de mesas e guarda-sóis, comandas mobile do garçom, fila do bar e cozinha em tempo real, cardápio digital por QR Code, estoque e painel financeiro. Desenvolvido pela Âncora-Dev (Fortaleza-CE).
+
+## Páginas
+
+- [Página inicial](https://www.t-systembeach.com.br/): apresentação dos módulos, funcionamento e contato comercial.
+- [Criar conta](https://www.t-systembeach.com.br/cadastro): cadastro de um novo estabelecimento.
+- [Login](https://www.t-systembeach.com.br/login): acesso da equipe ao sistema.
+
+## Contato
+
+- [WhatsApp comercial](https://wa.me/5585920008349): demonstrações e atendimento.

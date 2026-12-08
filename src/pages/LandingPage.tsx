@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import * as LucideIcons from '../utils/lucideIcons';
 import { BannerCookies } from '../components/BannerCookies';
 import { solicitarAberturaPreferenciasCookies } from '../utils/consentimentoCookies';
+import { srcSetResponsivo } from '../utils/imagensResponsivas';
 
 const NAVEGACAO_LANDING = [
   { href: '#solucoes', label: 'Soluções' },
@@ -20,7 +21,8 @@ const BEACH_SCENES = [
     title: 'Controle de Guarda-sóis e Alertas na Areia',
     description:
       'Visualize todas as mesas livres, ocupadas ou piscando em amarelo quando há pedido pronto para entrega.',
-    image: '/guarda-sois-mar-azul.png',
+    image: '/guarda-sois-mar-azul.webp',
+    imageWidth: 1376,
     focalClass: 'object-center',
   },
   {
@@ -30,7 +32,8 @@ const BEACH_SCENES = [
     title: 'Fila do Bar & Cozinha Interativa em Tempo Real',
     description:
       '1º toque coloca o drink em preparo e o 2º toque avisa o celular do garçom que já está pronto para servir.',
-    image: '/barman-luva-caipirinha.png',
+    image: '/barman-luva-caipirinha.webp',
+    imageWidth: 1376,
     focalClass: 'object-center',
   },
   {
@@ -40,7 +43,8 @@ const BEACH_SCENES = [
     title: 'Painel Financeiro e Extrato de Comandas',
     description:
       'Acompanhe o faturamento ao vivo, formas de pagamento, métricas, vales e histórico detalhado de cada mesa.',
-    image: '/peixe-coco-5d.png',
+    image: '/peixe-coco-5d.webp',
+    imageWidth: 1376,
     focalClass: 'object-center',
   },
   {
@@ -50,7 +54,8 @@ const BEACH_SCENES = [
     title: 'Gestão de Equipe e Permissões de Acesso',
     description:
       'Cadastre garçons, barmans e administradores com avatares e permissões individuais em segundos.',
-    image: '/gestao-acesso-barraca.jpg',
+    image: '/gestao-acesso-barraca.webp',
+    imageWidth: 1024,
     focalClass: 'object-left sm:object-center',
   },
 ];
@@ -113,8 +118,9 @@ function TextoDigitadoHero() {
     };
   }, [typedText, isDeleting, wordIndex]);
 
+  // Linha própria e altura fixa: a digitação não empurra o restante do título (evita CLS)
   return (
-    <span className="text-amber-500">
+    <span className="block text-amber-600">
       {typedText}
       <span
         aria-hidden="true"
@@ -735,10 +741,10 @@ export function LandingPage() {
             {/* Tela Responsiva de Menu de Configurações (Admin.tsx) */}
             <div className="space-y-2.5 flex-1">
               <div className="px-1">
-                <h4 className="text-sm font-medium text-slate-900 tracking-tight leading-tight">
+                <p className="text-sm font-medium text-slate-900 tracking-tight leading-tight">
                   Configurações
-                </h4>
-                <p className="text-xs text-slate-400">Quiosque Beira-Mar</p>
+                </p>
+                <p className="text-xs text-slate-500">Quiosque Beira-Mar</p>
               </div>
 
               <div className="bg-slate-100/80 border border-slate-200/70 rounded-2xl p-1 space-y-0.5">
@@ -763,8 +769,8 @@ export function LandingPage() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <span className="text-xs text-slate-400">{item.sub}</span>
-                        <LucideIcons.ChevronRight className="w-3 h-3 text-slate-400" />
+                        <span className="text-xs text-slate-500">{item.sub}</span>
+                        <LucideIcons.ChevronRight className="w-3 h-3 text-slate-500" />
                       </div>
                     </div>
                   );
@@ -779,7 +785,7 @@ export function LandingPage() {
                       Notificações
                     </span>
                   </div>
-                  <span className="text-xs text-slate-400">Som ativo</span>
+                  <span className="text-xs text-slate-500">Som ativo</span>
                 </div>
                 <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-white transition-colors">
                   <div className="flex items-center gap-2">
@@ -788,20 +794,20 @@ export function LandingPage() {
                       Impressora
                     </span>
                   </div>
-                  <span className="text-xs text-slate-400">Bobina 80mm</span>
+                  <span className="text-xs text-slate-500">Bobina 80mm</span>
                 </div>
               </div>
             </div>
 
             {/* Barra de Navegação Inferior Estilo iPhone */}
             <div className="mt-2 bg-slate-800 rounded-full p-1 flex items-center justify-between">
-              <div className="w-6 h-6 rounded-full text-slate-400 flex items-center justify-center">
+              <div className="w-6 h-6 rounded-full text-slate-500 flex items-center justify-center">
                 <LucideIcons.Home className="w-3 h-3" />
               </div>
-              <div className="w-6 h-6 rounded-full text-slate-400 flex items-center justify-center">
+              <div className="w-6 h-6 rounded-full text-slate-500 flex items-center justify-center">
                 <LucideIcons.LayoutGrid className="w-3 h-3" />
               </div>
-              <div className="w-6 h-6 rounded-full text-slate-400 flex items-center justify-center">
+              <div className="w-6 h-6 rounded-full text-slate-500 flex items-center justify-center">
                 <LucideIcons.Receipt className="w-3 h-3" />
               </div>
               <div className="w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center">
@@ -872,16 +878,16 @@ export function LandingPage() {
                       <div className="w-6 h-6 rounded-lg bg-amber-50/80 text-yellow-600 flex items-center justify-center border-b border-slate-100">
                         <LucideIcons.Umbrella className="w-3.5 h-3.5" strokeWidth={2} />
                       </div>
-                      <div className="w-6 h-6 rounded-lg text-slate-400 flex items-center justify-center">
+                      <div className="w-6 h-6 rounded-lg text-slate-500 flex items-center justify-center">
                         <LucideIcons.Home className="w-3.5 h-3.5" strokeWidth={1.8} />
                       </div>
                       <div className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex items-center justify-center">
                         <LucideIcons.Wallet className="w-3.5 h-3.5" strokeWidth={1.8} />
                       </div>
-                      <div className="w-6 h-6 rounded-lg text-slate-400 flex items-center justify-center">
+                      <div className="w-6 h-6 rounded-lg text-slate-500 flex items-center justify-center">
                         <LucideIcons.BarChart3 className="w-3.5 h-3.5" strokeWidth={1.8} />
                       </div>
-                      <div className="w-6 h-6 rounded-lg text-slate-400 flex items-center justify-center">
+                      <div className="w-6 h-6 rounded-lg text-slate-500 flex items-center justify-center">
                         <LucideIcons.Settings className="w-3.5 h-3.5" strokeWidth={1.8} />
                       </div>
                     </div>
@@ -975,11 +981,11 @@ export function LandingPage() {
                                   <p className="font-medium text-slate-700 truncate">
                                     Mesa 04 • Thamiles
                                   </p>
-                                  <span className="text-xs text-slate-400 truncate block">
+                                  <span className="text-xs text-slate-500 truncate block">
                                     PIX • Balde Corona + 2x Coco
                                   </span>
                                 </div>
-                                <span className="font-semibold text-emerald-600 tabular-nums shrink-0">
+                                <span className="font-semibold text-emerald-700 tabular-nums shrink-0">
                                   + R$ 138,00
                                 </span>
                               </div>
@@ -988,11 +994,11 @@ export function LandingPage() {
                                   <p className="font-medium text-slate-700 truncate">
                                     Mesa 05 • João
                                   </p>
-                                  <span className="text-xs text-slate-400 truncate block">
+                                  <span className="text-xs text-slate-500 truncate block">
                                     Crédito • Camarão + Caipirinha
                                   </span>
                                 </div>
-                                <span className="font-semibold text-emerald-600 tabular-nums shrink-0">
+                                <span className="font-semibold text-emerald-700 tabular-nums shrink-0">
                                   + R$ 194,00
                                 </span>
                               </div>
@@ -1005,15 +1011,15 @@ export function LandingPage() {
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex items-center gap-1">
                               <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/80 text-xs font-medium text-slate-600 inline-flex items-center gap-1">
-                                <LucideIcons.Landmark className="w-2.5 h-2.5 text-slate-400" />
+                                <LucideIcons.Landmark className="w-2.5 h-2.5 text-slate-500" />
                                 Todas as contas
                               </span>
                               <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200/80 text-xs font-medium text-slate-600 inline-flex items-center gap-1">
-                                <LucideIcons.CalendarDays className="w-2.5 h-2.5 text-slate-400" />
+                                <LucideIcons.CalendarDays className="w-2.5 h-2.5 text-slate-500" />
                                 Hoje
                               </span>
                             </div>
-                            <span className="p-1 rounded-full bg-white border border-slate-200/80 text-slate-400">
+                            <span className="p-1 rounded-full bg-white border border-slate-200/80 text-slate-500">
                               <LucideIcons.RefreshCw className="w-2.5 h-2.5" />
                             </span>
                           </div>
@@ -1052,7 +1058,7 @@ export function LandingPage() {
                                   key={kpi.label}
                                   className="bg-white rounded-2xl border border-slate-200/80 p-2 shadow-xs flex flex-col justify-between gap-1.5"
                                 >
-                                  <span className="text-xs font-medium text-slate-400 truncate">
+                                  <span className="text-xs font-medium text-slate-500 truncate">
                                     {kpi.label}
                                   </span>
                                   <div className="flex items-center justify-between gap-1">
@@ -1144,7 +1150,7 @@ export function LandingPage() {
                                 <circle cx="175" cy="10" r="3" fill="#059669" />
                               </svg>
 
-                              <div className="flex items-center justify-between text-xs text-slate-400 pt-0.5 border-t border-slate-100">
+                              <div className="flex items-center justify-between text-xs text-slate-500 pt-0.5 border-t border-slate-100">
                                 <span>09h</span>
                                 <span>12h</span>
                                 <span>15h</span>
@@ -1247,7 +1253,7 @@ export function LandingPage() {
                       <p className="text-xs font-medium text-slate-800 truncate uppercase">
                         Caipirinha Limão 500ml
                       </p>
-                      <span className="text-xs text-slate-400 flex items-center gap-1">
+                      <span className="text-xs text-slate-500 flex items-center gap-1">
                         <LucideIcons.Clock className="w-2.5 h-2.5" />
                         Aguardando
                       </span>
@@ -1260,11 +1266,11 @@ export function LandingPage() {
 
                 <div className="px-2.5 py-1.5 rounded-2xl border bg-white/75 border-slate-200/60 flex items-center justify-between gap-2 opacity-80 sm:hidden">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-semibold w-6 h-6 rounded-xl bg-slate-100 border border-slate-200/70 text-slate-400 flex items-center justify-center shrink-0 tabular-nums">
+                    <span className="text-xs font-semibold w-6 h-6 rounded-xl bg-slate-100 border border-slate-200/70 text-slate-500 flex items-center justify-center shrink-0 tabular-nums">
                       1x
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-400 line-through truncate uppercase">
+                      <p className="text-xs font-medium text-slate-500 line-through truncate uppercase">
                         Água de Coco Gelada
                       </p>
                       <span className="text-xs text-slate-600 font-medium">
@@ -1304,11 +1310,11 @@ export function LandingPage() {
               <div className="space-y-1.5">
                 <div className="px-2.5 py-1.5 rounded-2xl border bg-white/75 border-slate-200/60 flex items-center justify-between gap-2 opacity-85">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-semibold w-6 h-6 rounded-xl bg-slate-100 border border-slate-200/70 text-slate-400 flex items-center justify-center shrink-0 tabular-nums">
+                    <span className="text-xs font-semibold w-6 h-6 rounded-xl bg-slate-100 border border-slate-200/70 text-slate-500 flex items-center justify-center shrink-0 tabular-nums">
                       1x
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-400 line-through truncate uppercase">
+                      <p className="text-xs font-medium text-slate-500 line-through truncate uppercase">
                         Balde Corona (6 un)
                       </p>
                       <span className="text-xs text-slate-600 font-medium">
@@ -1323,11 +1329,11 @@ export function LandingPage() {
 
                 <div className="px-2.5 py-1.5 rounded-2xl border bg-white/75 border-slate-200/60 flex items-center justify-between gap-2 opacity-85">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-semibold w-6 h-6 rounded-xl bg-slate-100 border border-slate-200/70 text-slate-400 flex items-center justify-center shrink-0 tabular-nums">
+                    <span className="text-xs font-semibold w-6 h-6 rounded-xl bg-slate-100 border border-slate-200/70 text-slate-500 flex items-center justify-center shrink-0 tabular-nums">
                       2x
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-400 line-through truncate uppercase">
+                      <p className="text-xs font-medium text-slate-500 line-through truncate uppercase">
                         Água de Coco Verde
                       </p>
                       <span className="text-xs text-slate-600 font-medium">
@@ -1459,7 +1465,7 @@ export function LandingPage() {
                     className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center tracking-wider justify-between gap-2 transition-colors"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <LucideIcons.LogIn size={14} strokeWidth={1.8} className="text-slate-400" />
+                      <LucideIcons.LogIn size={14} strokeWidth={1.8} className="text-slate-500" />
                       <span>Login</span>
                     </span>
                     <LucideIcons.ChevronRight size={13} className="text-slate-300" />
@@ -1483,6 +1489,7 @@ export function LandingPage() {
         </div>
       </header>
 
+      <main>
       {/* HERO SECTION: PRIMEIRO CARD EM FORMATO IPHONE + CAMADAS HUD AR/5D */}
       <section
         id="inicio"
@@ -1494,7 +1501,11 @@ export function LandingPage() {
           className="pointer-events-none absolute inset-0 overflow-hidden"
         >
           <img
-            src="/praia-wireframe-hero.jpg"
+            src="/praia-wireframe-hero.webp"
+            srcSet={srcSetResponsivo('/praia-wireframe-hero.webp', 1376)}
+            sizes="100vw"
+            width={1376}
+            height={768}
             alt=""
             fetchPriority="high"
             decoding="async"
@@ -1513,23 +1524,9 @@ export function LandingPage() {
                 <span>Plataforma SaaS em Tempo Real • Praia, Bar & Caixa</span>
               </div>
 
-              <div className="grid">
-                <p
-                  aria-hidden="true"
-                  className="invisible pointer-events-none select-none col-start-1 row-start-1 text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight leading-tight"
-                >
-                  Gestão simples, fácil e{' '}
-                  <span>
-                    em poucos toques
-                    <span className="ml-0.5 inline-block w-0.5 sm:w-0.75 h-7 sm:h-9 lg:h-11 rounded-full translate-y-0.5" />
-                  </span>{' '}
-                  do guarda-sol ao Financeiro.
-                </p>
-
-                <h1 className="col-start-1 row-start-1 self-start text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight leading-tight text-slate-800">
-                  Gestão simples, fácil e <TextoDigitadoHero /> do guarda-sol ao Financeiro.
-                </h1>
-              </div>
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight leading-tight text-slate-800">
+                Gestão simples, fácil e <TextoDigitadoHero /> do guarda-sol ao Financeiro.
+              </h1>
 
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed font-normal max-w-xl">
                 Conecte pedidos no guarda-sol, preparo no bar e cozinha, estoque e fechamento de caixa em um único ecossistema instantâneo — direto no celular, tablet ou computador.
@@ -1571,7 +1568,7 @@ export function LandingPage() {
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="bg-amber-500 hover:bg-amber-600 text-white h-11 px-6 rounded-full text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-95"
+                  className="bg-amber-500 hover:bg-amber-400 text-amber-950 h-11 px-6 rounded-full text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-all active:scale-95"
                 >
                   <LucideIcons.MessageCircle className="w-4 h-4" />
                   <span>Solicitar Demonstração</span>
@@ -1655,7 +1652,7 @@ export function LandingPage() {
                       <div className="space-y-2.5 flex-1 min-h-0 flex flex-col justify-between">
                         <div className="flex items-center justify-between px-1">
                           <div>
-                            <span className="text-xs text-slate-400 block leading-none">
+                            <span className="text-xs text-slate-500 block leading-none">
                               Setor Beira-Mar
                             </span>
                             <span className="text-xs font-bold text-slate-800">
@@ -1734,7 +1731,7 @@ export function LandingPage() {
 
                                 <span
                                   className={`text-xs font-semibold truncate max-w-full leading-none ${
-                                    isOccupied || isReady ? 'text-white/95' : 'text-slate-400'
+                                    isOccupied || isReady ? 'text-white/95' : 'text-slate-500'
                                   }`}
                                 >
                                   {isOccupied || isReady ? mesa.client : 'LIVRE'}
@@ -1930,7 +1927,9 @@ export function LandingPage() {
       >
         {/* Foto Panorâmica de Praia (Fortaleza-CE) */}
         <img
-          src="/praia-fundo.jpg"
+          src="/praia-fundo.webp"
+          srcSet={srcSetResponsivo('/praia-fundo.webp', 1920)}
+          sizes="100vw"
           alt="Atendimento na praia com garçom servindo água de coco, balde de cerveja, guarda-sóis brancos e Ponte dos Ingleses em Fortaleza"
           loading="lazy"
           decoding="async"
@@ -2093,10 +2092,10 @@ export function LandingPage() {
                     className={`px-3 sm:px-3.5 py-1.5 rounded-xl sm:rounded-full text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                       isActive
                         ? 'bg-white text-slate-800 shadow-xs border border-slate-200/60'
-                        : 'text-slate-500 hover:text-slate-700'
+                        : 'text-slate-600 hover:text-slate-800'
                     }`}
                   >
-                    <span className="text-slate-400 font-normal">{scene.step}</span>
+                    <span className="text-slate-500 font-normal">{scene.step}</span>
                     <span>{scene.shortLabel}</span>
                   </button>
                 );
@@ -2112,6 +2111,8 @@ export function LandingPage() {
             <img
               key={scene.id}
               src={scene.image}
+              srcSet={srcSetResponsivo(scene.image, scene.imageWidth)}
+              sizes="100vw"
               alt={scene.title}
               loading="lazy"
               decoding="async"
@@ -2208,7 +2209,7 @@ export function LandingPage() {
                         {activeSceneIndex === 3 && 'Gestão de Usuários'}
                       </span>
                     </div>
-                    <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full shrink-0">
+                    <span className="text-xs font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full shrink-0">
                       Ao vivo
                     </span>
                   </div>
@@ -2224,7 +2225,7 @@ export function LandingPage() {
                         <div className="grid grid-cols-3 gap-2">
                           <div className="aspect-square rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center justify-center p-1.5">
                             <span className="text-sm font-bold text-slate-700">01</span>
-                            <span className="text-xs font-semibold text-slate-400">LIVRE</span>
+                            <span className="text-xs font-semibold text-slate-500">LIVRE</span>
                           </div>
                           <div className="aspect-square rounded-2xl bg-linear-to-br from-green-500 to-green-600 text-white flex flex-col items-center justify-center p-1.5">
                             <span className="text-sm font-bold">04</span>
@@ -2265,7 +2266,7 @@ export function LandingPage() {
                             <span className="text-xs font-bold text-slate-800 block truncate">
                               MESA 05 • LUCAS
                             </span>
-                            <span className="text-xs text-slate-400 block truncate">
+                            <span className="text-xs text-slate-500 block truncate">
                               Toque para avançar
                             </span>
                           </div>
@@ -2285,14 +2286,14 @@ export function LandingPage() {
                             <div className="min-w-0">
                               <p
                                 className={`text-xs font-semibold truncate uppercase ${
-                                  barItem1Stage === 2 ? 'line-through text-slate-400' : 'text-slate-800'
+                                  barItem1Stage === 2 ? 'line-through text-slate-500' : 'text-slate-800'
                                 }`}
                               >
                                 CAIPIRINHA LIMÃO
                               </p>
                               <span className="text-xs font-medium flex items-center gap-1 mt-0.5">
                                 {barItem1Stage === 0 && (
-                                  <span className="text-slate-400">Na fila</span>
+                                  <span className="text-slate-500">Na fila</span>
                                 )}
                                 {barItem1Stage === 1 && (
                                   <span className="text-amber-600 font-semibold flex items-center gap-1">
@@ -2318,7 +2319,7 @@ export function LandingPage() {
                                 ? 'bg-emerald-500 text-white shadow-xs'
                                 : barItem1Stage === 1
                                   ? 'bg-amber-400 text-slate-900 border-2 border-amber-500 shadow-xs'
-                                  : 'bg-white border-2 border-slate-300 text-slate-400'
+                                  : 'bg-white border-2 border-slate-300 text-slate-500'
                             }`}
                           >
                             {barItem1Stage === 2 && <LucideIcons.Check className="w-3.5 h-3.5" />}
@@ -2341,14 +2342,14 @@ export function LandingPage() {
                             <div className="min-w-0">
                               <p
                                 className={`text-xs font-semibold truncate uppercase ${
-                                  barItem2Stage === 2 ? 'line-through text-slate-400' : 'text-slate-800'
+                                  barItem2Stage === 2 ? 'line-through text-slate-500' : 'text-slate-800'
                                 }`}
                               >
                                 BALDE CORONA
                               </p>
                               <span className="text-xs font-medium block mt-0.5">
                                 {barItem2Stage === 0 && (
-                                  <span className="text-slate-400">Na fila</span>
+                                  <span className="text-slate-500">Na fila</span>
                                 )}
                                 {barItem2Stage === 1 && (
                                   <span className="text-amber-600 font-semibold">Em preparo</span>
@@ -2371,7 +2372,7 @@ export function LandingPage() {
                                 ? 'bg-emerald-500 text-white'
                                 : barItem2Stage === 1
                                   ? 'bg-amber-400 text-slate-900 border-2 border-amber-500'
-                                  : 'bg-white border-2 border-slate-300 text-slate-400'
+                                  : 'bg-white border-2 border-slate-300 text-slate-500'
                             }`}
                           >
                             {barItem2Stage === 2 && <LucideIcons.Check className="w-3.5 h-3.5" />}
@@ -2446,7 +2447,7 @@ export function LandingPage() {
                         </div>
 
                         <div className="space-y-1.5">
-                          <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
+                          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
                             Extrato
                           </span>
                           <div className="p-2 rounded-2xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2 text-xs">
@@ -2480,14 +2481,14 @@ export function LandingPage() {
                             <p className="text-xs font-bold text-slate-800 uppercase tracking-wider leading-tight">
                               Novo Usuário
                             </p>
-                            <p className="text-xs text-slate-400">Permissões por cargo</p>
+                            <p className="text-xs text-slate-500">Permissões por cargo</p>
                           </div>
                         </div>
 
                         <div className="space-y-2">
                           <div className="bg-slate-50 px-3 py-1.5 rounded-full border border-slate-200 flex items-center justify-between">
                             <div className="flex items-center gap-2 min-w-0">
-                              <LucideIcons.User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <LucideIcons.User className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                               <span className="text-xs font-semibold text-slate-700 truncate">
                                 MATEUS SILVA
                               </span>
@@ -2498,7 +2499,7 @@ export function LandingPage() {
                           </div>
 
                           <div>
-                            <span className="text-xs font-medium text-slate-400 block mb-1 pl-1">
+                            <span className="text-xs font-medium text-slate-500 block mb-1 pl-1">
                               Permissão (Toque para alternar)
                             </span>
                             <div className="flex gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
@@ -2508,7 +2509,7 @@ export function LandingPage() {
                                 className={`relative flex-1 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
                                   userRoleSim === 'garcom'
                                     ? 'bg-white text-slate-800 shadow-xs border border-slate-200'
-                                    : 'text-slate-400 hover:text-slate-600'
+                                    : 'text-slate-500 hover:text-slate-600'
                                 }`}
                               >
                                 Garçom
@@ -2522,7 +2523,7 @@ export function LandingPage() {
                                 className={`relative flex-1 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
                                   userRoleSim === 'admin'
                                     ? 'bg-indigo-50 text-indigo-700 shadow-xs border border-indigo-200'
-                                    : 'text-slate-400 hover:text-slate-600'
+                                    : 'text-slate-500 hover:text-slate-600'
                                 }`}
                               >
                                 Admin
@@ -2689,7 +2690,7 @@ export function LandingPage() {
                         >
                           {tab.title}
                         </span>
-                        <span className="hidden sm:block text-xs text-slate-400 mt-0.5 leading-snug">
+                        <span className="hidden sm:block text-xs text-slate-500 mt-0.5 leading-snug">
                           {tab.pain}
                         </span>
                       </div>
@@ -2723,7 +2724,7 @@ export function LandingPage() {
                     <LucideIcons.TrendingUp className="w-3.5 h-3.5" />
                   </span>
                   <div>
-                    <span className="text-xs text-slate-400 block leading-tight">
+                    <span className="text-xs text-slate-500 block leading-tight">
                       Lucro Líquido Hoje
                     </span>
                     <span className="text-xs font-bold text-emerald-400 tabular-nums">
@@ -2780,17 +2781,21 @@ export function LandingPage() {
                         </div>
 
                         {/* Navegador 4 telas */}
-                        <div className="flex items-center gap-1.5 bg-black/20 border border-white/10 px-2.5 py-1.5 rounded-full">
+                        <div className="flex items-center bg-black/20 border border-white/10 px-1 rounded-full">
                           {[0, 1, 2, 3].map((dot) => (
                             <button
                               key={dot}
                               type="button"
                               onClick={() => setFinanceSlide(dot)}
                               aria-label={`Ver painel financeiro ${dot + 1}`}
-                              className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                                financeSlide === dot ? 'w-5 bg-emerald-400' : 'w-1.5 bg-white/30 hover:bg-white/60'
-                              }`}
-                            />
+                              className="group/dot min-w-6 h-6 px-1 flex items-center justify-center cursor-pointer"
+                            >
+                              <span
+                                className={`block h-1.5 rounded-full transition-all duration-300 ${
+                                  financeSlide === dot ? 'w-5 bg-emerald-400' : 'w-1.5 bg-white/30 group-hover/dot:bg-white/60'
+                                }`}
+                              />
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -2830,11 +2835,11 @@ export function LandingPage() {
                                 <p className="font-semibold text-slate-800 truncate">
                                   MESA 04 • THAMILES
                                 </p>
-                                <span className="text-xs text-slate-400 block truncate">
+                                <span className="text-xs text-slate-500 block truncate">
                                   15:40 • PIX • Balde Corona + 2x Coco
                                 </span>
                               </div>
-                              <span className="font-semibold text-emerald-600 tabular-nums shrink-0">
+                              <span className="font-semibold text-emerald-700 tabular-nums shrink-0">
                                 {showFinanceValues ? '+ R$ 138,00' : '••••'}
                               </span>
                             </div>
@@ -2843,11 +2848,11 @@ export function LandingPage() {
                                 <p className="font-semibold text-slate-800 truncate">
                                   MESA 07 • CARLOS
                                 </p>
-                                <span className="text-xs text-slate-400 block truncate">
+                                <span className="text-xs text-slate-500 block truncate">
                                   16:12 • Crédito • Camarão + Drinks
                                 </span>
                               </div>
-                              <span className="font-semibold text-emerald-600 tabular-nums shrink-0">
+                              <span className="font-semibold text-emerald-700 tabular-nums shrink-0">
                                 {showFinanceValues ? '+ R$ 310,00' : '••••'}
                               </span>
                             </div>
@@ -2920,7 +2925,7 @@ export function LandingPage() {
                         <div className="space-y-3">
                           <div className="grid grid-cols-3 gap-2">
                             <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-xs">
-                              <span className="text-xs text-slate-400 block">Vendas</span>
+                              <span className="text-xs text-slate-500 block">Vendas</span>
                               <div className="flex items-center justify-between gap-1 mt-1">
                                 <span className="text-sm sm:text-base font-medium text-slate-600 tabular-nums">
                                   24
@@ -2931,7 +2936,7 @@ export function LandingPage() {
                               </div>
                             </div>
                             <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-xs">
-                              <span className="text-xs text-slate-400 block">Lucro</span>
+                              <span className="text-xs text-slate-500 block">Lucro</span>
                               <div className="flex items-center justify-between gap-1 mt-1">
                                 <span className="text-sm sm:text-base font-medium text-emerald-700 tabular-nums truncate">
                                   {showFinanceValues ? 'R$ 2.190' : '••••'}
@@ -2942,7 +2947,7 @@ export function LandingPage() {
                               </div>
                             </div>
                             <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-xs">
-                              <span className="text-xs text-slate-400 block">Guarda-Sol</span>
+                              <span className="text-xs text-slate-500 block">Guarda-Sol</span>
                               <div className="flex items-center justify-between gap-1 mt-1">
                                 <span className="text-sm sm:text-base font-medium text-slate-600 tabular-nums truncate">
                                   {showFinanceValues ? 'R$ 640' : '••••'}
@@ -3018,7 +3023,7 @@ export function LandingPage() {
                                 />
                                 <circle cx="175" cy="9" r="3" fill="#059669" />
                               </svg>
-                              <div className="flex items-center justify-between text-xs text-slate-400 border-t border-slate-100 pt-1">
+                              <div className="flex items-center justify-between text-xs text-slate-500 border-t border-slate-100 pt-1">
                                 <span>09h</span>
                                 <span>12h</span>
                                 <span>15h</span>
@@ -3306,7 +3311,7 @@ export function LandingPage() {
           </div>
 
           {/* Indicadores */}
-          <div className="flex items-center justify-center gap-2 mt-4">
+          <div className="flex items-center justify-center mt-4">
             {dispositivosOrdem.map((disp) => {
               const ativo = activeDevice === disp;
               return (
@@ -3315,12 +3320,16 @@ export function LandingPage() {
                   type="button"
                   onClick={() => setActiveDevice(disp)}
                   aria-label={`Mostrar ${disp}`}
-                  className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
-                    ativo
-                      ? 'w-7 bg-emerald-800'
-                      : 'w-2 bg-slate-200 hover:bg-slate-300'
-                  }`}
-                />
+                  className="group/dot min-w-6 h-6 px-1 flex items-center justify-center cursor-pointer"
+                >
+                  <span
+                    className={`block h-2 rounded-full transition-all duration-300 ${
+                      ativo
+                        ? 'w-7 bg-emerald-800'
+                        : 'w-2 bg-slate-300 group-hover/dot:bg-slate-400'
+                    }`}
+                  />
+                </button>
               );
             })}
           </div>
@@ -3350,7 +3359,9 @@ export function LandingPage() {
         >
           <div className="relative w-full h-full isolate mix-blend-multiply opacity-75 sm:opacity-90">
             <img
-              src="/wireframe-ancora-5d.jpg"
+              src="/wireframe-ancora-5d.webp"
+              srcSet={srcSetResponsivo('/wireframe-ancora-5d.webp', 1376)}
+              sizes="100vw"
               alt=""
               loading="lazy"
               decoding="async"
@@ -3583,7 +3594,9 @@ export function LandingPage() {
                     <div className="relative shrink-0">
                       <div className="w-14 h-14 rounded-2xl overflow-hidden border border-emerald-200/80 bg-white shadow-xs">
                         <img
-                          src="/thamiles-avatar.jpg"
+                          src="/thamiles-avatar.webp"
+                          width={56}
+                          height={56}
                           alt="Avatar cartoon de Thamiles, Fundadora e CEO da Âncora-Dev"
                           loading="lazy"
                           decoding="async"
@@ -3767,19 +3780,23 @@ export function LandingPage() {
                   </div>
 
                   {/* Indicadores Discretos */}
-                  <div className="flex items-center justify-center gap-1.5 mt-1.5">
+                  <div className="flex items-center justify-center mt-1">
                     {PILARES_ENGENHARIA.map((pilar, idx) => (
                       <button
                         key={pilar.id}
                         type="button"
                         onClick={() => setPilarEngenhariaIdx(idx)}
                         aria-label={`Selecionar ${pilar.titulo}`}
-                        className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                          pilarEngenhariaIdx === idx
-                            ? 'w-6 bg-emerald-800'
-                            : 'w-1.5 bg-emerald-900/25 hover:bg-emerald-900/45'
-                        }`}
-                      />
+                        className="group/dot min-w-6 h-6 px-1 flex items-center justify-center cursor-pointer"
+                      >
+                        <span
+                          className={`block h-1.5 rounded-full transition-all duration-300 ${
+                            pilarEngenhariaIdx === idx
+                              ? 'w-6 bg-emerald-800'
+                              : 'w-1.5 bg-emerald-900/25 group-hover/dot:bg-emerald-900/45'
+                          }`}
+                        />
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -3809,7 +3826,7 @@ export function LandingPage() {
             <div className="relative z-10 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
               <Link
                 to="/cadastro"
-                className="h-11 px-6 rounded-full bg-amber-500 hover:bg-amber-400 text-white text-sm font-semibold shadow-md inline-flex items-center justify-center gap-2 transition-all active:scale-95 whitespace-nowrap"
+                className="h-11 px-6 rounded-full bg-amber-500 hover:bg-amber-400 text-amber-950 text-sm font-semibold shadow-md inline-flex items-center justify-center gap-2 transition-all active:scale-95 whitespace-nowrap"
               >
                 <span>Criar Conta Agora</span>
                 <LucideIcons.ArrowRight className="w-4 h-4" />
@@ -3829,6 +3846,8 @@ export function LandingPage() {
       </section>
 
       {/* RODAPÉ MINIMALISTA PADRÃO T-SYSTEM BEACH (ENCOSTADO NO FUNDO + EFEITO 5D) */}
+      </main>
+
       <footer className="mt-auto relative z-10 overflow-x-clip bg-linear-to-br from-emerald-950 via-emerald-900 to-slate-950 text-white font-sans">
         {/* Camada 5D Wireframe Sutil + Ondas Luminosas na Paleta do Sistema */}
         <div
@@ -3836,7 +3855,9 @@ export function LandingPage() {
           className="pointer-events-none absolute inset-0 overflow-hidden"
         >
           <img
-            src="/wireframe-ancora-5d.jpg"
+            src="/wireframe-ancora-5d.webp"
+            srcSet={srcSetResponsivo('/wireframe-ancora-5d.webp', 1376)}
+            sizes="100vw"
             alt=""
             loading="lazy"
             decoding="async"

@@ -24,7 +24,12 @@ import {
 } from './utils/consentimentoCookies';
 
 // Páginas carregadas sob demanda (Code Splitting com retry automático para internet móvel/HMR)
-const LandingPage = lazyComRetry(() => import('./pages/LandingPage').then(m => ({ default: m.LandingPage })));
+const importarLandingPage = () => import('./pages/LandingPage');
+// Na página inicial, baixa o chunk da Landing em paralelo à checagem de sessão (reduz o LCP)
+if (typeof window !== 'undefined' && ['/', '/landing'].includes(window.location.pathname)) {
+  void importarLandingPage().catch(() => undefined);
+}
+const LandingPage = lazyComRetry(() => importarLandingPage().then(m => ({ default: m.LandingPage })));
 const SuperAdminDashboard = lazyComRetry(() => import('./pages/SuperAdminDashboard').then(m => ({ default: m.SuperAdminDashboard })));
 const Cadastro = lazyComRetry(() => import('./pages/Cadastro').then(m => ({ default: m.Cadastro })));
 const Home = lazyComRetry(() => import('./pages/Home').then(m => ({ default: m.Home })));
