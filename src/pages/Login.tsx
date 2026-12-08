@@ -133,14 +133,18 @@ export function Login() {
       return;
     }
 
-    if (contexto?.garcomLogado && !contexto.carregandoContexto) {
+    if (contexto?.garcomLogado) {
       const cargo = contexto.garcomLogado.cargo;
       if (cargo === 'super_admin') {
         navigate('/master', { replace: true });
-      } else if (!contexto.verificarAcessoLiberado()) {
-        navigate('/assinatura-pendente', { replace: true });
-      } else {
-        navigate('/', { replace: true });
+        return;
+      }
+      if (!contexto.carregandoContexto) {
+        if (!contexto.verificarAcessoLiberado()) {
+          navigate('/assinatura-pendente', { replace: true });
+        } else {
+          navigate('/', { replace: true });
+        }
       }
     }
   }, [contexto, navigate, modoTela]);
@@ -308,7 +312,9 @@ export function Login() {
 
       const sucesso = await contexto?.autenticarUsuario(emailLimpo, senha);
 
-      if (!sucesso) {
+      if (sucesso) {
+        setLoading(false);
+      } else {
         const novasTentativas = tentativasFalhas + 1;
         setTentativasFalhas(novasTentativas);
 

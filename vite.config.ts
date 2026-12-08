@@ -8,6 +8,19 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  optimizeDeps: {
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'react-router-dom',
+      '@supabase/supabase-js',
+      '@vercel/analytics/react',
+      'browser-image-compression',
+      'lucide-react',
+      'qrcode',
+    ],
+  },
   server: {
     proxy: {
       '/api-mp': {

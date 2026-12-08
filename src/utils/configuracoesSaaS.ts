@@ -33,6 +33,10 @@ export interface ConfiguracaoGlobalSaaS {
   textoBotaoTesteGratis: string;
   recursosPlano: string[];
   mpGatewayToken?: string;
+  precosModulos: {
+    financeiro: number;
+    qrcodes: number;
+  };
   ciclos: Record<IdCicloCobranca, CicloAssinaturaConfig>;
 }
 
@@ -158,6 +162,10 @@ export const CONFIGURACAO_SAAS_PADRAO: ConfiguracaoGlobalSaaS = {
     'Gestão de Caixa, Estoque, Equipe e Métricas Financeiras',
     'Impressão térmica Bluetooth/USB e Suporte dedicado'
   ],
+  precosModulos: {
+    financeiro: 29.90,
+    qrcodes: 24.90
+  },
   ciclos: {
     mensal: {
       id: 'mensal',
@@ -219,18 +227,40 @@ function normalizarCicloConfig(
   parcial?: Partial<CicloAssinaturaConfig>
 ): CicloAssinaturaConfig {
   const mesclado = { ...base, ...(parcial || {}) };
-  const meses = Math.max(1, Number(mesclado.meses || base.meses));
-  const valorMensal = Number(Number(mesclado.valorMensalEquivalente ?? base.valorMensalEquivalente).toFixed(2));
+  const mesesBruto = Number(mesclado.meses);
+  const meses = Math.max(1, Number.isFinite(mesesBruto) && mesesBruto > 0 ? mesesBruto : base.meses);
+  const diasBruto = Number(mesclado.diasVigencia);
+  const diasVigencia = Math.max(
+    1,
+    Number.isFinite(diasBruto) && diasBruto > 0 ? Math.round(diasBruto) : base.diasVigencia
+  );
+  const valorMensalBruto = Number(mesclado.valorMensalEquivalente ?? base.valorMensalEquivalente);
+  const valorMensal = Number(
+    (Number.isFinite(valorMensalBruto) && valorMensalBruto >= 0
+      ? valorMensalBruto
+      : base.valorMensalEquivalente
+    ).toFixed(2)
+  );
   const valorTotalRaw = Number(mesclado.valorTotalCiclo ?? valorMensal * meses);
-  const valorTotal = Number((valorTotalRaw > 0 ? valorTotalRaw : valorMensal * meses).toFixed(2));
+  const valorTotal = Number(
+    (Number.isFinite(valorTotalRaw) && valorTotalRaw > 0
+      ? valorTotalRaw
+      : valorMensal * meses
+    ).toFixed(2)
+  );
+  const descontoBruto = Number(mesclado.descontoPercentual ?? base.descontoPercentual);
+  const descontoPercentual = Math.max(
+    0,
+    Math.min(95, Number.isFinite(descontoBruto) ? descontoBruto : base.descontoPercentual)
+  );
 
   return {
     ...mesclado,
     meses,
-    diasVigencia: Math.max(1, Number(mesclado.diasVigencia || base.diasVigencia)),
+    diasVigencia,
     valorMensalEquivalente: valorMensal,
     valorTotalCiclo: valorTotal,
-    descontoPercentual: Math.max(0, Math.min(95, Number(mesclado.descontoPercentual ?? base.descontoPercentual)))
+    descontoPercentual
   };
 }
 
@@ -248,14 +278,39 @@ function mesclarConfiguracao(
   delete restante.mpAccessToken;
 
   const ciclosParciais = restante.ciclos || ({} as Partial<Record<IdCicloCobranca, CicloAssinaturaConfig>>);
+  const precosParciais = (restante.precosModulos || {}) as Partial<Record<'financeiro' | 'qrcodes', unknown>>;
+  const precoFinanceiro = Number(precosParciais.financeiro);
+  const precoQrcodes = Number(precosParciais.qrcodes);
 
   return {
     ...CONFIGURACAO_SAAS_PADRAO,
     ...restante,
+    nomeSistema:
+      typeof restante.nomeSistema === 'string' && restante.nomeSistema.trim()
+        ? restante.nomeSistema
+        : CONFIGURACAO_SAAS_PADRAO.nomeSistema,
+    planoNome:
+      typeof restante.planoNome === 'string' && restante.planoNome.trim()
+        ? restante.planoNome
+        : CONFIGURACAO_SAAS_PADRAO.planoNome,
+    whatsappSuporte:
+      typeof restante.whatsappSuporte === 'string' && restante.whatsappSuporte.trim()
+        ? restante.whatsappSuporte
+        : CONFIGURACAO_SAAS_PADRAO.whatsappSuporte,
     recursosPlano:
       Array.isArray(restante.recursosPlano) && restante.recursosPlano.length > 0
         ? restante.recursosPlano
         : CONFIGURACAO_SAAS_PADRAO.recursosPlano,
+    precosModulos: {
+      financeiro:
+        Number.isFinite(precoFinanceiro) && precoFinanceiro >= 0
+          ? Number(precoFinanceiro.toFixed(2))
+          : CONFIGURACAO_SAAS_PADRAO.precosModulos.financeiro,
+      qrcodes:
+        Number.isFinite(precoQrcodes) && precoQrcodes >= 0
+          ? Number(precoQrcodes.toFixed(2))
+          : CONFIGURACAO_SAAS_PADRAO.precosModulos.qrcodes
+    },
     ciclos: {
       mensal: normalizarCicloConfig(CONFIGURACAO_SAAS_PADRAO.ciclos.mensal, ciclosParciais.mensal),
       trimestral: normalizarCicloConfig(CONFIGURACAO_SAAS_PADRAO.ciclos.trimestral, ciclosParciais.trimestral),
@@ -473,6 +528,14 @@ export async function salvarConfiguracaoGlobalSaaS(
         .from('empresas')
         .update({ valor_mensalidade: novoValorMensalBase })
         .eq('status_assinatura', 'pendente');
+    }
+
+    try {
+      await supabase.rpc('super_admin_atualizar_precos_catalogo_modulos', {
+        p_precos: normalizada.precosModulos
+      });
+    } catch {
+      // RPC opcional antes da migration
     }
   } catch {
     salvoNaNuvem = false;
@@ -1066,6 +1129,416 @@ export async function consultarStatusPagamentoMercadoPago(
       }
     } catch {
       // Ignora erro de rede temporário no polling
+    }
+  }
+
+  return { approved: false, status: 'pending' };
+}
+
+export function obterPrecoMensalModulo(
+  config: ConfiguracaoGlobalSaaS | null | undefined,
+  moduloId: string,
+  valorBanco?: number | string | null
+): number {
+  const mapa = config?.precosModulos as Record<string, unknown> | undefined;
+  const valorConfig = Number(mapa?.[moduloId]);
+  if (Number.isFinite(valorConfig) && valorConfig > 0) {
+    return Number(valorConfig.toFixed(2));
+  }
+  const valorRemoto = Number(valorBanco);
+  if (Number.isFinite(valorRemoto) && valorRemoto > 0) {
+    return Number(valorRemoto.toFixed(2));
+  }
+  return moduloId === 'qrcodes' ? 24.90 : 29.90;
+}
+
+async function obterContextoPagadorEmpresaAtual() {
+  const { data: sessao } = await supabase.auth.getSession();
+  const user = sessao?.session?.user;
+
+  let empresaRow: {
+    id: string;
+    nome_fantasia: string;
+    documento?: string | null;
+    email_contato?: string | null;
+  } | null = null;
+
+  let nomePerfil = 'Cliente Estabelecimento';
+  let emailPerfil = user?.email || 'assinatura@tsystembeach.com.br';
+
+  if (user?.id) {
+    const { data: perfil } = await supabase
+      .from('usuarios')
+      .select('nome, email, empresa_id')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (perfil) {
+      nomePerfil = perfil.nome || nomePerfil;
+      emailPerfil = perfil.email || emailPerfil;
+      if (perfil.empresa_id) {
+        const { data: emp } = await supabase
+          .from('empresas')
+          .select('id, nome_fantasia, documento, email_contato')
+          .eq('id', perfil.empresa_id)
+          .maybeSingle();
+        if (emp) {
+          empresaRow = emp;
+        }
+      }
+    }
+  }
+
+  return { empresaRow, nomePerfil, emailPerfil };
+}
+
+/**
+ * Gera pagamento PIX instantâneo para contratação ou renovação autônoma de um módulo adicional.
+ */
+export async function gerarPagamentoPixModuloMercadoPago(params: {
+  moduloId: 'financeiro' | 'qrcodes';
+  tituloModulo: string;
+  cicloId: IdCicloCobranca;
+  valorMensalModulo: number;
+}): Promise<DadosPixMercadoPago> {
+  const headersAuth = await obterHeadersSessaoAtiva();
+
+  const { data, error } = await supabase.functions.invoke<
+    DadosPixMercadoPago & { error?: string; code?: string }
+  >('mercadopago-checkout', {
+    headers: headersAuth,
+    body: {
+      action: 'createModulePix',
+      moduloId: params.moduloId,
+      cicloId: params.cicloId
+    }
+  });
+
+  if (!error && data?.qrCodeCopiaECola) {
+    return data;
+  }
+
+  const detalhe = await extrairDetalhesErroEdgeFunction(
+    error,
+    data,
+    'Não foi possível gerar o QR Code PIX do módulo no servidor.'
+  );
+
+  const { token: tokenAtivo } = await resolverTokenMercadoPagoAtivo();
+  if (tokenAtivo) {
+    const configAtual = await carregarConfiguracaoGlobalSaaS();
+    const { empresaRow, nomePerfil, emailPerfil } = await obterContextoPagadorEmpresaAtual();
+    const ciclo = configAtual.ciclos[params.cicloId] || configAtual.ciclos.mensal;
+    const valorMensalEfetivo =
+      params.valorMensalModulo > 0
+        ? params.valorMensalModulo
+        : obterPrecoMensalModulo(configAtual, params.moduloId);
+    const valorCobranca = Number((valorMensalEfetivo * ciclo.meses).toFixed(2));
+    const empresaId = empresaRow?.id || 'estabelecimento';
+    const nomeFantasia = empresaRow?.nome_fantasia || 'Estabelecimento';
+
+    const nomePartes = (nomePerfil || nomeFantasia).trim().split(/\s+/);
+    const primeiroNome = nomePartes[0] || 'Cliente';
+    const sobrenome = nomePartes.slice(1).join(' ') || 'Estabelecimento';
+    const emailPagador = (empresaRow?.email_contato || emailPerfil || 'assinatura@tsystembeach.com.br')
+      .trim()
+      .toLowerCase();
+
+    const docDigitos = (empresaRow?.documento || '').replace(/\D/g, '');
+    const identificacao =
+      docDigitos.length === 11
+        ? { type: 'CPF', number: docDigitos }
+        : docDigitos.length === 14
+          ? { type: 'CNPJ', number: docDigitos }
+          : undefined;
+
+    const supabaseUrl = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) || '').trim().replace(/\/$/, '');
+    const webhookUrl = supabaseUrl.startsWith('https://')
+      ? `${supabaseUrl}/functions/v1/mercadopago-webhook`
+      : undefined;
+
+    const descricao = `${configAtual.nomeSistema || 'T-System Beach'} • Módulo ${params.tituloModulo} (${ciclo.nome}) - ${nomeFantasia}`;
+    const externalReference = `MODULO|${empresaId}|${params.moduloId}|${ciclo.id}`;
+
+    const enviarPixModulo = async (usarPagadorNeutro: boolean) => {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `mod_pix_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
+
+      return requisitarApiMercadoPago('/v1/payments', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokenAtivo}`,
+          'Content-Type': 'application/json',
+          'X-Idempotency-Key': idempotencyKey
+        },
+        body: JSON.stringify({
+          transaction_amount: valorCobranca,
+          description: descricao,
+          payment_method_id: 'pix',
+          external_reference: externalReference,
+          ...(webhookUrl ? { notification_url: webhookUrl } : {}),
+          payer: usarPagadorNeutro
+            ? {
+                email: `faturamento.${empresaId.substring(0, 8).toLowerCase()}@tsystembeach.com.br`,
+                first_name: primeiroNome,
+                last_name: sobrenome
+              }
+            : {
+                email: emailPagador,
+                first_name: primeiroNome,
+                last_name: sobrenome,
+                ...(identificacao ? { identification: identificacao } : {})
+              }
+        })
+      });
+    };
+
+    let res = await enviarPixModulo(false);
+    let payData = (await res.json()) as RespostaCriacaoPixMP;
+    if (!res.ok && res.status === 400) {
+      const resRetry = await enviarPixModulo(true);
+      if (resRetry.ok) {
+        res = resRetry;
+        payData = (await resRetry.json()) as RespostaCriacaoPixMP;
+      }
+    }
+
+    if (!res.ok) {
+      const msgErroMp =
+        payData.cause?.[0]?.description ||
+        payData.message ||
+        'Falha ao gerar cobrança PIX do módulo no Mercado Pago.';
+      throw new Error(traduzirMensagemErroMercadoPago({ message: msgErroMp, status: res.status }));
+    }
+
+    const txData = payData.point_of_interaction?.transaction_data;
+    if (!txData?.qr_code) {
+      throw new Error('O Mercado Pago não retornou o código PIX Copia e Cola.');
+    }
+
+    return {
+      paymentId: String(payData.id || ''),
+      status: String(payData.status || 'pending'),
+      qrCodeCopiaECola: txData.qr_code,
+      qrCodeBase64: txData.qr_code_base64 || '',
+      ticketUrl: txData.ticket_url || '',
+      valor: valorCobranca,
+      cicloId: ciclo.id,
+      criadoEm: new Date().toISOString()
+    };
+  }
+
+  if (detalhe.status === 401 || detalhe.message.toLowerCase().includes('sessão inválida')) {
+    throw new Error(
+      'Para gerar o QR Code PIX, o administrador do SaaS precisa configurar o Access Token do Mercado Pago em /master → Mercado Pago.'
+    );
+  }
+
+  throw new Error(traduzirMensagemErroMercadoPago(detalhe));
+}
+
+/**
+ * Cria preferência de Checkout Pro no Mercado Pago para contratação autônoma de módulo adicional.
+ */
+export async function criarCheckoutModuloMercadoPago(params: {
+  moduloId: 'financeiro' | 'qrcodes';
+  tituloModulo: string;
+  cicloId: IdCicloCobranca;
+  valorMensalModulo: number;
+}): Promise<{ init_point: string }> {
+  const originUrl = obterUrlBaseSistema();
+  const headersAuth = await obterHeadersSessaoAtiva();
+
+  const { data, error } = await supabase.functions.invoke<{
+    init_point?: string;
+    error?: string;
+    code?: string;
+  }>('mercadopago-checkout', {
+    headers: headersAuth,
+    body: {
+      action: 'createModulePreference',
+      moduloId: params.moduloId,
+      cicloId: params.cicloId,
+      origin: originUrl,
+      redirectPath: '/admin/modulos'
+    }
+  });
+
+  if (!error && data?.init_point) {
+    return { init_point: data.init_point };
+  }
+
+  const { token: tokenAtivo } = await resolverTokenMercadoPagoAtivo();
+  if (tokenAtivo) {
+    const configAtual = await carregarConfiguracaoGlobalSaaS();
+    const { empresaRow } = await obterContextoPagadorEmpresaAtual();
+    const ciclo = configAtual.ciclos[params.cicloId] || configAtual.ciclos.mensal;
+    const valorMensalEfetivo =
+      params.valorMensalModulo > 0
+        ? params.valorMensalModulo
+        : obterPrecoMensalModulo(configAtual, params.moduloId);
+    const unitPrice = Number((valorMensalEfetivo * ciclo.meses).toFixed(2));
+    const empresaId = empresaRow?.id || 'estabelecimento';
+    const nomeFantasia = empresaRow?.nome_fantasia || 'Estabelecimento';
+
+    const mpPrefRes = await requisitarApiMercadoPago('/checkout/preferences', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenAtivo}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        items: [
+          {
+            id: `modulo_${params.moduloId}_${ciclo.id}`,
+            title: `${configAtual.nomeSistema} • Módulo ${params.tituloModulo} (${ciclo.nome})`,
+            description: `Módulo adicional para ${nomeFantasia} (${ciclo.diasVigencia} dias)`,
+            category_id: 'services',
+            quantity: 1,
+            currency_id: 'BRL',
+            unit_price: unitPrice
+          }
+        ],
+        external_reference: `MODULO|${empresaId}|${params.moduloId}|${ciclo.id}`,
+        back_urls: {
+          success: `${originUrl}/admin/modulos?retorno_mp=aprovado&modulo=${params.moduloId}&ciclo=${ciclo.id}`,
+          pending: `${originUrl}/admin/modulos?retorno_mp=pendente&modulo=${params.moduloId}&ciclo=${ciclo.id}`,
+          failure: `${originUrl}/admin/modulos?retorno_mp=falha&modulo=${params.moduloId}&ciclo=${ciclo.id}`
+        },
+        auto_return: 'approved',
+        statement_descriptor: 'TSYSTEMBEACH'
+      })
+    });
+
+    const prefData = (await mpPrefRes.json()) as RespostaPreferenceMP;
+    if (mpPrefRes.ok && prefData.init_point) {
+      return { init_point: prefData.init_point };
+    }
+  }
+
+  const detalhe = await extrairDetalhesErroEdgeFunction(
+    error,
+    data,
+    'Não foi possível iniciar o Checkout Pro do Mercado Pago.'
+  );
+  throw new Error(traduzirMensagemErroMercadoPago(detalhe));
+}
+
+/**
+ * Consulta pagamento de módulo e garante sua ativação imediata e idempotente via RPC no banco.
+ */
+export async function consultarStatusPagamentoModuloMercadoPago(params: {
+  paymentId: string;
+  moduloIdFallback?: 'financeiro' | 'qrcodes';
+  cicloIdFallback?: IdCicloCobranca;
+  valorMensalFallback?: number;
+}): Promise<{ approved: boolean; status: string; moduloId?: string }> {
+  if (!params.paymentId) {
+    return { approved: false, status: 'unknown' };
+  }
+
+  const headersAuth = await obterHeadersSessaoAtiva();
+  const { data, error } = await supabase.functions.invoke<{
+    approved?: boolean;
+    status?: string;
+    moduloId?: string;
+    externalReference?: string;
+  }>('mercadopago-checkout', {
+    headers: headersAuth,
+    body: {
+      action: 'verifyPayment',
+      paymentId: params.paymentId
+    }
+  });
+
+  if (!error && data && data.status && data.status !== 'error') {
+    const modFromRef =
+      data.externalReference?.startsWith('MODULO|')
+        ? data.externalReference.split('|')[2]
+        : undefined;
+    return {
+      approved: Boolean(data.approved),
+      status: String(data.status || 'pending'),
+      moduloId: data.moduloId || modFromRef || params.moduloIdFallback
+    };
+  }
+
+  const { token: tokenAtivo } = await resolverTokenMercadoPagoAtivo();
+  if (tokenAtivo) {
+    try {
+      const res = await requisitarApiMercadoPago(
+        `/v1/payments/${encodeURIComponent(params.paymentId)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${tokenAtivo}`,
+            'Content-Type': 'application/json'
+          }
+        }
+      );
+
+      if (res.ok) {
+        const payData = (await res.json()) as {
+          id?: number | string;
+          status?: string;
+          external_reference?: string;
+          transaction_amount?: number;
+        };
+        const status = String(payData.status || 'pending');
+        const approved = status === 'approved';
+        const refParts = (payData.external_reference || '').split('|');
+        const ehRefModulo = refParts[0] === 'MODULO';
+        const empIdRef = ehRefModulo ? refParts[1] : undefined;
+        const modIdFinal =
+          (ehRefModulo ? refParts[2] : undefined) || params.moduloIdFallback || 'financeiro';
+        const cicloIdFinal = ((ehRefModulo ? refParts[3] : undefined) ||
+          params.cicloIdFallback ||
+          'mensal') as IdCicloCobranca;
+
+        if (approved) {
+          const configAtual = await carregarConfiguracaoGlobalSaaS();
+          const ciclo = configAtual.ciclos[cicloIdFinal] || configAtual.ciclos.mensal;
+          let empIdFinal = empIdRef;
+
+          if (!empIdFinal || empIdFinal === 'estabelecimento') {
+            const { empresaRow } = await obterContextoPagadorEmpresaAtual();
+            empIdFinal = empresaRow?.id;
+          }
+
+          if (empIdFinal) {
+            const valorPagoReal = Number(payData.transaction_amount || 0);
+            const valorMensalCalculado =
+              params.valorMensalFallback && params.valorMensalFallback > 0
+                ? params.valorMensalFallback
+                : valorPagoReal > 0
+                  ? Number((valorPagoReal / ciclo.meses).toFixed(2))
+                  : obterPrecoMensalModulo(configAtual, modIdFinal);
+
+            await supabase.rpc('confirmar_pagamento_modulo_mp', {
+              p_empresa_id: empIdFinal,
+              p_modulo_id: modIdFinal,
+              p_ciclo_id: ciclo.id,
+              p_dias_vigencia: ciclo.diasVigencia,
+              p_valor_mensal: valorMensalCalculado,
+              p_valor_pago:
+                valorPagoReal > 0
+                  ? valorPagoReal
+                  : Number((valorMensalCalculado * ciclo.meses).toFixed(2)),
+              p_payment_id: String(payData.id || params.paymentId)
+            });
+          }
+        }
+
+        return {
+          approved,
+          status,
+          moduloId: modIdFinal
+        };
+      }
+    } catch {
+      // Ignora erro temporário de polling
     }
   }
 

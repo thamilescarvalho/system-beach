@@ -2,7 +2,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import * as LucideIcons from '../utils/lucideIcons';
 import { supabase } from '../lib/supabase';
-import type { IdCicloCobranca } from '../utils/configuracoesSaaS';
+import {
+  obterConfiguracaoGlobalLocal,
+  obterPrecoMensalModulo,
+  type IdCicloCobranca
+} from '../utils/configuracoesSaaS';
 import {
   CATALOGO_PERMISSOES,
   PERIODOS_MODULO,
@@ -66,6 +70,7 @@ const ICONES_MODULO: Record<string, LucideIcons.LucideIcon> = {
   Wallet: LucideIcons.Wallet,
   Package: LucideIcons.Package,
   BarChart3: LucideIcons.BarChart3,
+  QrCode: LucideIcons.QrCode,
   Users: LucideIcons.Users,
   Settings: LucideIcons.Settings
 };
@@ -190,7 +195,14 @@ export function PainelModulosEmpresa({
         if (resCat.error) throw resCat.error;
         if (empError) throw empError;
 
-        const listaBanco = (resCat.data as ModuloCatalogoRow[] | null) || [];
+        const configLocal = obterConfiguracaoGlobalLocal();
+        const listaBanco = ((resCat.data as ModuloCatalogoRow[] | null) || []).map((item) => ({
+          ...item,
+          valor_mensal_sugerido:
+            Number(item.valor_mensal_sugerido ?? 0) > 0
+              ? Number(item.valor_mensal_sugerido)
+              : obterPrecoMensalModulo(configLocal, item.id)
+        }));
         const idsBanco = new Set(listaBanco.map((item) => item.id));
         const extrasLocais: ModuloCatalogoRow[] = obterModulosAdicionaisCatalogo()
           .filter((def) => !idsBanco.has(def.id))
@@ -198,7 +210,7 @@ export function PainelModulosEmpresa({
             id: def.id,
             nome: def.titulo,
             descricao: def.descricao,
-            valor_mensal_sugerido: 0,
+            valor_mensal_sugerido: obterPrecoMensalModulo(configLocal, def.id),
             cobrado_a_parte: true,
             ordem: 100 + idx
           }));

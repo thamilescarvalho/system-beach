@@ -503,6 +503,14 @@ export function Header() {
       navigate('/admin/assinatura');
       return;
     }
+    if (path === '/admin/modulos') {
+      if (typeof window !== 'undefined' && window.history.length > 2) {
+        navigate(-1);
+      } else {
+        navigate('/admin/assinatura');
+      }
+      return;
+    }
     if (path.startsWith('/admin/') && path !== '/admin') {
       navigate('/admin');
       return;
@@ -535,6 +543,7 @@ export function Header() {
     if (path === '/admin/equipe') return 'Usuários';
     if (path === '/admin/impressora') return 'Impressora';
     if (path === '/admin/qrcodes') return 'QR Codes das Mesas';
+    if (path === '/admin/modulos') return 'Módulos e Upgrades';
     if (path === '/admin/assinatura/renovar') return 'Renovar Assinatura';
     if (path === '/admin/assinatura') return 'Assinatura';
     if (path === '/perfil' || path === '/admin/perfil') return 'Meu Perfil';

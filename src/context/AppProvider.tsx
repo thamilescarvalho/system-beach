@@ -851,6 +851,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       const usuarioMapeado = mapearUsuarioDB(perfilReal);
+      if (usuarioMapeado.cargo === 'super_admin') {
+        setGarcomLogadoState(usuarioMapeado);
+        setCarregandoContexto(false);
+        if (usuarioMapeado.empresaId) {
+          void carregarENormalizarEmpresa(
+            usuarioMapeado.empresaId,
+            session.user.user_metadata
+          )
+            .then((empresaValidada) => setDadosEmpresa(empresaValidada))
+            .catch(() => null);
+        }
+        return;
+      }
+
       if (usuarioMapeado.empresaId) {
         const empresaValidada = await carregarENormalizarEmpresa(
           usuarioMapeado.empresaId,
@@ -952,15 +966,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const eid = obterEmpresaId();
     if (!eid) return;
 
+    let timeoutSeguranca: ReturnType<typeof setTimeout> | null = null;
+
     if (!silencioso) {
       // Hidratação imediata via cache local para abertura rápida em 3G/4G oscilante
       const cache = lerCacheLocal(eid);
+      const temCacheOperacional = Boolean(cache?.mesas?.length || cache?.produtos?.length);
       if (cache) {
         if (cache.mesas?.length) setMesas(cache.mesas);
         if (cache.produtos?.length) setProdutos(cache.produtos);
         if (cache.categorias?.length) setCategorias(cache.categorias);
       }
-      setCarregandoContexto(true);
+      if (temCacheOperacional) {
+        setCarregandoContexto(false);
+      } else {
+        setCarregandoContexto(true);
+        timeoutSeguranca = setTimeout(() => {
+          setCarregandoContexto(false);
+        }, 6000);
+      }
     }
 
     try {
@@ -1121,6 +1145,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       console.error('Erro ao carregar dados do Supabase:', err);
       // Em oscilações de internet, preserva o estado/cache atual sem derrubar a tela
     } finally {
+      if (timeoutSeguranca) clearTimeout(timeoutSeguranca);
       setCarregandoContexto(false);
     }
   }, [obterEmpresaId, normalizarRegistroEmpresa]);
@@ -1342,8 +1367,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const eid = obterEmpresaId();
     if (!eid) return;
 
+    const emImpersonation = Boolean(sessionStorage.getItem(IMPERSONATION_STORAGE_KEY));
+    const modoSilenciosoInicial = garcomLogado?.cargo === 'super_admin' && !emImpersonation;
+
     const timer = setTimeout(() => {
-      void carregarDados(false);
+      void carregarDados(modoSilenciosoInicial);
     }, 0);
 
     const tabelasPendentes = new Set<TabelaSync>();
@@ -1383,7 +1411,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (realtimeDebounceRef.current) clearTimeout(realtimeDebounceRef.current);
       void supabase.removeChannel(channel);
     };
-  }, [carregarDados, recarregarTabela, obterEmpresaId]);
+  }, [carregarDados, recarregarTabela, obterEmpresaId, garcomLogado?.cargo]);
 
   const autenticarUsuario = async (email: string, senha: string): Promise<boolean> => {
     isFluxoConfirmacaoEmailRef.current = false;
@@ -1418,6 +1446,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error('Conta bloqueada pelo Administrador.');
       }
       const usuarioMapeado = mapearUsuarioDB(perfil);
+      if (usuarioMapeado.cargo === 'super_admin') {
+        setCarregandoContexto(false);
+        setGarcomLogadoState(usuarioMapeado);
+        if (usuarioMapeado.empresaId) {
+          void carregarENormalizarEmpresa(
+            usuarioMapeado.empresaId,
+            authData.user.user_metadata
+          )
+            .then((empresaValidada) => setDadosEmpresa(empresaValidada))
+            .catch(() => null);
+        }
+        return true;
+      }
+
       if (usuarioMapeado.empresaId) {
         setCarregandoContexto(true);
         const empresaValidada = await carregarENormalizarEmpresa(
@@ -1425,6 +1467,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           authData.user.user_metadata
         );
         setDadosEmpresa(empresaValidada);
+      } else {
+        setCarregandoContexto(false);
       }
       setGarcomLogadoState(usuarioMapeado);
       return true;

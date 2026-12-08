@@ -457,28 +457,40 @@ export function MesasGarcom() {
             <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 flex items-center justify-between gap-2">
               <div className="text-xs text-slate-600">
                 <p className="font-semibold text-slate-800">QR Code desta mesa</p>
-                <p
-                  className={
-                    mesaEditando.qrAtivo === false
-                      ? 'text-slate-400'
-                      : 'text-emerald-700 font-medium'
-                  }
-                >
-                  {mesaEditando.qrAtivo === false
-                    ? 'QR Code pausado'
-                    : 'QR Code ativo · Plaquinha pronta'}
-                </p>
+                {contexto?.moduloContratado('qrcodes') ? (
+                  <p
+                    className={
+                      mesaEditando.qrAtivo === false
+                        ? 'text-slate-400'
+                        : 'text-emerald-700 font-medium'
+                    }
+                  >
+                    {mesaEditando.qrAtivo === false
+                      ? 'QR Code pausado'
+                      : 'QR Code ativo · Plaquinha pronta'}
+                  </p>
+                ) : (
+                  <p className="text-emerald-700 font-medium">
+                    Autoatendimento na mesa · Módulo adicional
+                  </p>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => {
                   setModalAdminAberto(false);
-                  navigate('/admin/qrcodes');
+                  navigate(
+                    contexto?.moduloContratado('qrcodes')
+                      ? '/admin/qrcodes'
+                      : '/admin/modulos?contratar=qrcodes'
+                  );
                 }}
                 className="h-8 px-3 rounded-full bg-white hover:bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <LucideIcons.QrCode size={13} />
-                <span>Gerenciar</span>
+                <span>
+                  {contexto?.moduloContratado('qrcodes') ? 'Gerenciar' : 'Ativar módulo'}
+                </span>
               </button>
             </div>
           )}
@@ -547,8 +559,31 @@ export function MesasGarcom() {
                     const isBloqueada = isOcupada && !podeAcessarMesa(garcomLogado, mesa);
                     const temAlerta =
                       !isBloqueada && mesa.itens.some((item) => item.statusCozinha === 'pronto');
-                    const qtdComandas = isOcupada ? extrairSubcomandasDaMesa(mesa).length : 0;
+                    const subcomandas = isOcupada ? extrairSubcomandasDaMesa(mesa) : [];
+                    const qtdComandas = subcomandas.length;
                     const numeroFmt = String(mesa.numero).padStart(2, '0');
+
+                    const rotuloUnica = (() => {
+                      if (qtdComandas !== 1) return '';
+                      const unica = subcomandas[0];
+                      const numCmd = (unica?.numeroComanda || '').trim();
+                      const nomeCmd = (unica?.nomeCliente || '').trim();
+                      if (numCmd && nomeCmd) return `#${numCmd} ${nomeCmd}`;
+                      if (nomeCmd) return nomeCmd;
+                      if (numCmd) return `#${numCmd}`;
+                      return mesa.nomeCliente || 'OCUPADA';
+                    })();
+
+                    const rotuloRodape = (!isOcupada
+                      ? 'LIVRE'
+                      : qtdComandas > 1
+                        ? `${qtdComandas} COMANDAS`
+                        : qtdComandas === 1
+                          ? rotuloUnica
+                          : mesa.nomeCliente || 'OCUPADA'
+                    )
+                      .trim()
+                      .toUpperCase();
 
                     const variante = temAlerta
                       ? 'pronta'
@@ -588,10 +623,10 @@ export function MesasGarcom() {
                           type="button"
                           onClick={() => handleMesaClick(mesa)}
                           aria-label={`Guarda-Sol ${numeroFmt}`}
-                          className={`relative aspect-square rounded-3xl p-2 sm:p-2.5 flex flex-col items-center justify-between border umbrella-tile select-none overflow-hidden w-full ${estiloCard}`}
+                          className={`relative min-h-32 sm:min-h-0 sm:aspect-square rounded-3xl px-1.5 py-2.5 sm:p-3 flex flex-col items-center justify-between gap-1 border umbrella-tile select-none overflow-hidden w-full ${estiloCard}`}
                         >
                           {/* Indicadores superiores */}
-                          <div className="w-full flex items-center justify-between px-0.5 min-h-5 relative z-10">
+                          <div className="w-full flex items-center justify-between px-0.5 h-4 shrink-0 relative z-10">
                             {temAlerta ? (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold leading-none">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
@@ -613,25 +648,23 @@ export function MesasGarcom() {
                           </div>
 
                           {/* Cúpula octogonal com medalhão central */}
-                          <div className="relative flex-1 w-full flex items-center justify-center">
-                            <GuardaSolOctogono variante={variante} />
+                          <div className="relative flex-1 w-full flex items-center justify-center min-h-0">
+                            <GuardaSolOctogono variante={variante} tamanho="mapa" />
                             <div
-                              className={`absolute w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/95 border shadow-2xs flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${estiloMedalhao}`}
+                              className={`absolute w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/95 border shadow-2xs flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${estiloMedalhao}`}
                             >
-                              <span className="text-base sm:text-lg font-bold tracking-tight tabular-nums leading-none">
+                              <span className="text-sm sm:text-lg font-bold tracking-tight tabular-nums leading-none">
                                 {numeroFmt}
                               </span>
                             </div>
                           </div>
 
                           {/* Identificação do cliente / status */}
-                          <div className="w-full flex items-center justify-center min-w-0 px-1 relative z-10">
-                            <span className={`text-xs truncate max-w-full leading-tight ${estiloRodape}`}>
-                              {isOcupada
-                                ? qtdComandas > 1
-                                  ? `${qtdComandas} comandas`
-                                  : mesa.nomeCliente || 'Ocupada'
-                                : 'Livre'}
+                          <div className="w-full min-w-0 px-1 shrink-0 relative z-10">
+                            <span
+                              className={`block w-full text-center text-xs uppercase whitespace-nowrap truncate tracking-tight leading-tight ${estiloRodape}`}
+                            >
+                              {rotuloRodape}
                             </span>
                           </div>
                         </button>

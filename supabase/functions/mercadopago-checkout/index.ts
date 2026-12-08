@@ -96,8 +96,17 @@ const TABELA_CICLOS_PADRAO: Record<string, CicloConfig> = {
 }
 
 interface CheckoutRequestBody {
-  action?: 'createPreference' | 'createPix' | 'verifyPayment' | 'getIntegrationStatus' | 'saveAndTestToken' | 'testConnection';
+  action?:
+    | 'createPreference'
+    | 'createPix'
+    | 'createModulePreference'
+    | 'createModulePix'
+    | 'verifyPayment'
+    | 'getIntegrationStatus'
+    | 'saveAndTestToken'
+    | 'testConnection';
   cicloId?: string;
+  moduloId?: string;
   origin?: string;
   redirectPath?: string;
   paymentId?: string;
@@ -242,6 +251,54 @@ function calcularValoresCiclo(
     planoNome,
     valorTotalFinal: Number(valorTotalFinal.toFixed(2)),
     valorPlanoMensal
+  }
+}
+
+const PRECOS_MODULOS_PADRAO: Record<string, { nome: string; valorMensal: number }> = {
+  financeiro: { nome: 'Financeiro', valorMensal: 29.90 },
+  qrcodes: { nome: 'QR Codes das Mesas', valorMensal: 24.90 }
+}
+
+async function calcularValoresModuloServer(
+  supabaseAdmin: SupabaseClient,
+  moduloIdReq: string | undefined,
+  cicloIdReq: string | undefined,
+  configDados: Record<string, unknown>
+) {
+  const moduloId = moduloIdReq === 'qrcodes' ? 'qrcodes' : 'financeiro'
+  const cicloPadrao = TABELA_CICLOS_PADRAO[cicloIdReq || 'mensal'] || TABELA_CICLOS_PADRAO.mensal
+  const padraoMod = PRECOS_MODULOS_PADRAO[moduloId]
+  const precosConfig = (configDados.precosModulos || {}) as Record<string, unknown>
+  const precoConfig = Number(precosConfig[moduloId])
+
+  let valorMensal = Number.isFinite(precoConfig) && precoConfig > 0 ? precoConfig : 0
+  let nomeModulo = padraoMod.nome
+
+  const { data: catRow } = await supabaseAdmin
+    .from('modulos_catalogo')
+    .select('nome, valor_mensal_sugerido')
+    .eq('id', moduloId)
+    .maybeSingle()
+
+  if (catRow?.nome) {
+    nomeModulo = String(catRow.nome)
+  }
+  if (valorMensal <= 0 && Number(catRow?.valor_mensal_sugerido) > 0) {
+    valorMensal = Number(catRow.valor_mensal_sugerido)
+  }
+  if (valorMensal <= 0) {
+    valorMensal = padraoMod.valorMensal
+  }
+
+  valorMensal = Number(valorMensal.toFixed(2))
+  const valorTotalFinal = Number((valorMensal * cicloPadrao.meses).toFixed(2))
+
+  return {
+    moduloId,
+    nomeModulo,
+    cicloPadrao,
+    valorMensal,
+    valorTotalFinal
   }
 }
 
@@ -568,7 +625,58 @@ serve(async (req: Request) => {
       }
 
       const payment = (await mpRes.json()) as MercadoPagoPaymentResponse
-      const refParts = (payment.external_reference || '').split(/[|_]/)
+      const rawRef = payment.external_reference || ''
+      const refParts = rawRef.split(/[|_]/)
+
+      if (rawRef.startsWith('MODULO|')) {
+        const [, refEmpresaIdMod, refModuloId, refCicloMod] = rawRef.split('|')
+        const { moduloId, cicloPadrao, valorMensal, valorTotalFinal } = await calcularValoresModuloServer(
+          supabaseAdmin,
+          refModuloId,
+          refCicloMod,
+          configDados
+        )
+
+        if (payment.status === 'approved' && refEmpresaIdMod === empresaTyped.id) {
+          const valorPagoReal = Number(payment.transaction_amount || valorTotalFinal)
+          const valorMensalEfetivo =
+            valorPagoReal > 0
+              ? Number((valorPagoReal / cicloPadrao.meses).toFixed(2))
+              : valorMensal
+
+          await supabaseAdmin.rpc('confirmar_pagamento_modulo_mp', {
+            p_empresa_id: empresaTyped.id,
+            p_modulo_id: moduloId,
+            p_ciclo_id: cicloPadrao.id,
+            p_dias_vigencia: cicloPadrao.diasVigencia,
+            p_valor_mensal: valorMensalEfetivo,
+            p_valor_pago: valorPagoReal,
+            p_payment_id: String(payment.id)
+          })
+
+          return new Response(
+            JSON.stringify({
+              approved: true,
+              status: payment.status,
+              moduloId,
+              ciclo: cicloPadrao.id,
+              externalReference: payment.external_reference
+            }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+          )
+        }
+
+        return new Response(
+          JSON.stringify({
+            approved: false,
+            status: payment.status,
+            moduloId,
+            externalReference: payment.external_reference
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+        )
+      }
+
       const refEmpresaId = refParts[0]
       const refCicloId = refParts[1] || 'mensal'
       const { cicloPadrao, planoNome, valorTotalFinal, valorPlanoMensal } = calcularValoresCiclo(
@@ -749,6 +857,200 @@ serve(async (req: Request) => {
           valor: valorCobranca,
           cicloId: cicloPadrao.id,
           criadoEm: new Date().toISOString()
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+      )
+    }
+
+    // ==========================================================================
+    // AÇÃO: GERAR PIX INSTANTÂNEO DE MÓDULO ADICIONAL NO SERVIDOR
+    // ==========================================================================
+    if (action === 'createModulePix') {
+      const { moduloId, nomeModulo, cicloPadrao, valorTotalFinal } = await calcularValoresModuloServer(
+        supabaseAdmin,
+        body.moduloId,
+        body.cicloId,
+        configDados
+      )
+
+      const emailValido = (empresaTyped.email_contato || perfil.email || user.email || 'assinatura@tsystembeach.com.br')
+        .trim()
+        .toLowerCase()
+      const nomePartes = (perfil.nome || empresaTyped.nome_fantasia || 'Cliente Estabelecimento').trim().split(/\s+/)
+      const primeiroNome = nomePartes[0] || 'Cliente'
+      const sobrenome = nomePartes.slice(1).join(' ') || 'Estabelecimento'
+
+      const docDigitos = (empresaTyped.documento || '').replace(/\D/g, '')
+      const identificacao =
+        docDigitos.length === 11
+          ? { type: 'CPF', number: docDigitos }
+          : docDigitos.length === 14
+            ? { type: 'CNPJ', number: docDigitos }
+            : undefined
+
+      const nomeSistema =
+        typeof configDados.nomeSistema === 'string' && configDados.nomeSistema.trim()
+          ? configDados.nomeSistema.trim()
+          : 'T-System Beach'
+
+      const descricao = `${nomeSistema} • Módulo ${nomeModulo} (${cicloPadrao.nome}) - ${empresaTyped.nome_fantasia}`
+      const externalReference = `MODULO|${empresaTyped.id}|${moduloId}|${cicloPadrao.id}`
+      const webhookUrl = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/mercadopago-webhook`
+
+      let mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${mpAccessToken}`,
+          'Content-Type': 'application/json',
+          'X-Idempotency-Key': crypto.randomUUID()
+        },
+        body: JSON.stringify({
+          transaction_amount: valorTotalFinal,
+          description: descricao,
+          payment_method_id: 'pix',
+          external_reference: externalReference,
+          notification_url: webhookUrl,
+          payer: {
+            email: emailValido,
+            first_name: primeiroNome,
+            last_name: sobrenome,
+            ...(identificacao ? { identification: identificacao } : {})
+          }
+        })
+      })
+
+      let payData = (await mpRes.json()) as MercadoPagoPaymentResponse
+
+      if (!mpRes.ok) {
+        const mpResRetry = await fetch('https://api.mercadopago.com/v1/payments', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${mpAccessToken}`,
+            'Content-Type': 'application/json',
+            'X-Idempotency-Key': crypto.randomUUID()
+          },
+          body: JSON.stringify({
+            transaction_amount: valorTotalFinal,
+            description: descricao,
+            payment_method_id: 'pix',
+            external_reference: externalReference,
+            notification_url: webhookUrl,
+            payer: {
+              email: `faturamento.${empresaTyped.id.substring(0, 8).toLowerCase()}@tsystembeach.com.br`,
+              first_name: primeiroNome,
+              last_name: sobrenome
+            }
+          })
+        })
+
+        if (mpResRetry.ok) {
+          mpRes = mpResRetry
+          payData = (await mpResRetry.json()) as MercadoPagoPaymentResponse
+        }
+      }
+
+      if (!mpRes.ok) {
+        const detalhe = payData.cause?.[0]?.description || payData.message || 'Falha ao gerar cobrança PIX do módulo.'
+        return new Response(
+          JSON.stringify({ error: `Mercado Pago: ${detalhe}` }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+        )
+      }
+
+      const txData = payData.point_of_interaction?.transaction_data
+      if (!txData?.qr_code) {
+        return new Response(
+          JSON.stringify({ error: 'O Mercado Pago não retornou o código PIX Copia e Cola.' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+        )
+      }
+
+      return new Response(
+        JSON.stringify({
+          paymentId: String(payData.id || ''),
+          status: String(payData.status || 'pending'),
+          qrCodeCopiaECola: txData.qr_code,
+          qrCodeBase64: txData.qr_code_base64 || '',
+          ticketUrl: txData.ticket_url || '',
+          valor: valorTotalFinal,
+          cicloId: cicloPadrao.id,
+          criadoEm: new Date().toISOString()
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+      )
+    }
+
+    // ==========================================================================
+    // AÇÃO: CRIAR PREFERÊNCIA DE CHECKOUT PRO DE MÓDULO ADICIONAL
+    // ==========================================================================
+    if (action === 'createModulePreference') {
+      const { moduloId, nomeModulo, cicloPadrao, valorTotalFinal } = await calcularValoresModuloServer(
+        supabaseAdmin,
+        body.moduloId,
+        body.cicloId,
+        configDados
+      )
+
+      const rawOrigin = (body.origin || 'https://www.t-systembeach.com.br').trim().replace(/\/$/, '')
+      const originUrl =
+        rawOrigin.startsWith('https://') && !rawOrigin.includes('localhost') && !rawOrigin.includes('127.0.0.1')
+          ? rawOrigin
+          : 'https://www.t-systembeach.com.br'
+
+      const webhookUrl = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/mercadopago-webhook`
+      const externalReference = `MODULO|${empresaTyped.id}|${moduloId}|${cicloPadrao.id}`
+
+      const mpPrefRes = await fetch('https://api.mercadopago.com/checkout/preferences', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${mpAccessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              id: `modulo_${moduloId}_${cicloPadrao.id}`,
+              title: `T-System Beach • Módulo ${nomeModulo} (${cicloPadrao.nome})`,
+              description: `Módulo adicional para ${empresaTyped.nome_fantasia} (${cicloPadrao.diasVigencia} dias)`,
+              category_id: 'services',
+              quantity: 1,
+              currency_id: 'BRL',
+              unit_price: valorTotalFinal
+            }
+          ],
+          payer: {
+            name: perfil.nome,
+            email: empresaTyped.email_contato || perfil.email || user.email
+          },
+          external_reference: externalReference,
+          back_urls: {
+            success: `${originUrl}/admin/modulos?retorno_mp=aprovado&modulo=${moduloId}&ciclo=${cicloPadrao.id}`,
+            pending: `${originUrl}/admin/modulos?retorno_mp=pendente&modulo=${moduloId}&ciclo=${cicloPadrao.id}`,
+            failure: `${originUrl}/admin/modulos?retorno_mp=falha&modulo=${moduloId}&ciclo=${cicloPadrao.id}`
+          },
+          auto_return: 'approved',
+          notification_url: webhookUrl,
+          statement_descriptor: 'TSYSTEMBEACH'
+        })
+      })
+
+      const prefData = (await mpPrefRes.json()) as MercadoPagoPreferenceResponse
+
+      if (!mpPrefRes.ok || !prefData.init_point) {
+        return new Response(
+          JSON.stringify({
+            error: prefData.message || 'Falha ao gerar preferência no Mercado Pago.',
+            code: 'MP_PREFERENCE_ERROR'
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+        )
+      }
+
+      return new Response(
+        JSON.stringify({
+          preferenceId: prefData.id,
+          init_point: prefData.init_point,
+          sandbox_init_point: prefData.sandbox_init_point
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
       )

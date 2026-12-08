@@ -164,7 +164,7 @@ export function Estoque() {
     if (!categoriaAtiva) return 0;
     const catAlvo = categoriaAtiva.trim().toUpperCase();
     return produtosComEstoque.filter(
-      p => p.categoria.trim().toUpperCase() === catAlvo && p.ativo !== false && (p.estoque || 0) <= 10
+      p => (p.categoria || '').trim().toUpperCase() === catAlvo && p.ativo !== false && (p.estoque || 0) <= 10
     ).length;
   }, [produtosComEstoque, categoriaAtiva]);
 
@@ -172,13 +172,15 @@ export function Estoque() {
     const termo = busca.trim().toLowerCase();
     const catAlvo = categoriaAtiva ? categoriaAtiva.trim().toUpperCase() : null;
     return produtosComEstoque.filter(p => {
+      const nomeProd = (p.nome || '').toLowerCase();
+      const catProd = (p.categoria || '').toLowerCase();
       const matchBusca =
         termo === '' ||
-        p.nome.toLowerCase().includes(termo) ||
-        p.categoria.toLowerCase().includes(termo) ||
+        nomeProd.includes(termo) ||
+        catProd.includes(termo) ||
         (p.subcategoria && p.subcategoria.toLowerCase().includes(termo)) ||
         (p.descricao && p.descricao.toLowerCase().includes(termo));
-      const matchCategoria = !catAlvo || p.categoria.trim().toUpperCase() === catAlvo;
+      const matchCategoria = !catAlvo || (p.categoria || '').trim().toUpperCase() === catAlvo;
       const matchStatus =
         !categoriaAtiva ||
         filtroStatusCategoria === 'todos' ||
@@ -200,9 +202,9 @@ export function Estoque() {
   const maisVendidos = useMemo(() => {
     const vendasValidas = historicoVendas.filter(v => v.status !== 'cancelada');
     const qtdVendidaPorId = vendasValidas.reduce((acc, venda) => {
-      venda.itens.forEach(item => {
-        if (item.produto.id !== 999 && item.produto.id !== 998) {
-          acc[item.produto.id] = (acc[item.produto.id] || 0) + item.quantidade;
+      (Array.isArray(venda.itens) ? venda.itens : []).forEach(item => {
+        if (item?.produto && item.produto.id !== 999 && item.produto.id !== 998) {
+          acc[item.produto.id] = (acc[item.produto.id] || 0) + (item.quantidade || 0);
         }
       });
       return acc;
@@ -222,8 +224,8 @@ export function Estoque() {
       const matchTipo = filtroMovimento === 'todos' || log.tipo === filtroMovimento;
       const matchBusca =
         termo === '' ||
-        log.produtoNome.toLowerCase().includes(termo) ||
-        log.usuarioNome.toLowerCase().includes(termo);
+        (log.produtoNome || '').toLowerCase().includes(termo) ||
+        (log.usuarioNome || '').toLowerCase().includes(termo);
       return matchTipo && matchBusca;
     });
   }, [historicoEntradas, filtroMovimento, buscaMovimento]);

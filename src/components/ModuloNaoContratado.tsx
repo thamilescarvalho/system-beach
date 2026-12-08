@@ -11,17 +11,57 @@ import {
 } from '../utils/configuracoesSaaS';
 import type { ModuloPermissao } from '../types';
 
-const BENEFICIOS_MODULO: Partial<Record<ModuloPermissao, readonly string[]>> = {
-  financeiro: [
-    'Fluxo de caixa em tempo real e múltiplas contas',
-    'Notas de compra integradas ao estoque',
-    'Gestão de vales, comissões e saídas',
-    'BI executivo com lucro líquido e métricas'
-  ]
-};
-
 /** Ilustração vetorial 5D monocromática em estilo wireframe/RV para bloqueio de add-on. */
-function IlustracaoWireframeModulo5D() {
+function IlustracaoWireframeModulo5D({ modulo }: { modulo: ModuloPermissao }) {
+  if (modulo === 'qrcodes') {
+    return (
+      <div
+        aria-hidden="true"
+        className="mx-auto w-28 h-24 flex items-center justify-center text-slate-400 select-none"
+      >
+        <svg viewBox="0 0 140 112" className="w-full h-full" fill="none">
+          <ellipse
+            cx="70"
+            cy="84"
+            rx="50"
+            ry="14"
+            stroke="currentColor"
+            strokeWidth="0.9"
+            strokeDasharray="4 4"
+            className="text-slate-300"
+          />
+          <ellipse
+            cx="70"
+            cy="84"
+            rx="34"
+            ry="9"
+            stroke="currentColor"
+            strokeWidth="0.8"
+            className="text-emerald-600/40"
+          />
+          {/* Plaquinha QR isométrica 5D */}
+          <path
+            d="M 44 20 L 96 14 L 96 76 L 44 82 Z"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            className="text-slate-400"
+          />
+          <rect x="52" y="29" width="12" height="12" rx="2" stroke="currentColor" strokeWidth="1.2" className="text-slate-500" />
+          <rect x="74" y="27" width="12" height="12" rx="2" stroke="currentColor" strokeWidth="1.2" className="text-slate-500" />
+          <rect x="52" y="52" width="12" height="12" rx="2" stroke="currentColor" strokeWidth="1.2" className="text-slate-500" />
+          <path
+            d="M 74 50 h 12 M 74 58 h 6 M 84 56 v 9"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            className="text-emerald-600"
+          />
+          <circle cx="96" cy="14" r="2.2" fill="currentColor" className="text-emerald-600" />
+        </svg>
+      </div>
+    );
+  }
+
   return (
     <div
       aria-hidden="true"
@@ -131,7 +171,7 @@ export function ModuloNaoContratado({ modulo }: { modulo: ModuloPermissao }) {
   }, []);
 
   const definicao = CATALOGO_PERMISSOES.find((m) => m.id === modulo);
-  const beneficios = BENEFICIOS_MODULO[modulo] ?? [];
+  const beneficios = definicao?.beneficios ?? [];
   const isAdmin = garcomLogado?.cargo === 'admin';
   const nomeEmpresa = dadosEmpresa?.nome_fantasia || NOME_PADRAO_SISTEMA;
 
@@ -139,7 +179,7 @@ export function ModuloNaoContratado({ modulo }: { modulo: ModuloPermissao }) {
     const digitos = (whatsappSuporte || '5585920008349').replace(/\D/g, '');
     const numeroFinal = digitos.startsWith('55') ? digitos : `55${digitos}`;
     const nomeModulo = definicao?.titulo ?? 'Módulo Adicional';
-    const msg = `Olá! Gostaria de solicitar a ativação do módulo *${nomeModulo}* para o estabelecimento *${nomeEmpresa}*.`;
+    const msg = `Olá! Gostaria de saber mais sobre o módulo *${nomeModulo}* para o estabelecimento *${nomeEmpresa}*.`;
     window.open(
       `https://wa.me/${numeroFinal}?text=${encodeURIComponent(msg)}`,
       '_blank',
@@ -152,7 +192,7 @@ export function ModuloNaoContratado({ modulo }: { modulo: ModuloPermissao }) {
       <Header />
       <main className="flex items-center justify-center px-4 pt-24 pb-28 md:pt-28">
         <section className="w-full max-w-md bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-7 text-center shadow-sm animate-in fade-in zoom-in-95 duration-300">
-          <IlustracaoWireframeModulo5D />
+          <IlustracaoWireframeModulo5D modulo={modulo} />
 
           <span className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-700 text-[11px] font-medium">
             <LucideIcons.Lock size={11} strokeWidth={2.2} />
@@ -186,18 +226,26 @@ export function ModuloNaoContratado({ modulo }: { modulo: ModuloPermissao }) {
             <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={abrirWhatsappAtivacao}
-                className="w-full h-11 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer"
+                onClick={() => navigate(`/admin/modulos?contratar=${modulo}`)}
+                className="w-full h-11 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer"
               >
-                <LucideIcons.MessageCircle size={15} strokeWidth={2.2} />
-                <span>Solicitar ativação no WhatsApp</span>
+                <LucideIcons.Zap size={14} className="text-emerald-400" />
+                <span>Contratar e ativar agora</span>
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/admin/assinatura')}
+                onClick={() => navigate('/admin/modulos')}
                 className="w-full h-10 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium transition-all active:scale-95 cursor-pointer"
               >
-                Ver minha assinatura
+                Explorar todos os módulos
+              </button>
+              <button
+                type="button"
+                onClick={abrirWhatsappAtivacao}
+                className="mt-1 text-[11px] font-medium text-slate-400 hover:text-emerald-700 inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              >
+                <LucideIcons.MessageCircle size={12} />
+                <span>Falar no WhatsApp</span>
               </button>
             </div>
           ) : (

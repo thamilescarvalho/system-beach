@@ -97,6 +97,7 @@ export type ModuloPermissao =
   | 'caixa'
   | 'estoque'
   | 'financeiro'
+  | 'qrcodes'
   | 'equipe'
   | 'configuracoes';
 

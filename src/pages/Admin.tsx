@@ -34,7 +34,7 @@ export function Admin() {
   const podeFinanceiro = temPermissaoModulo(garcomLogado, 'financeiro');
   const podeEstoque = temPermissaoModulo(garcomLogado, 'estoque');
   const podeEquipe = temPermissaoModulo(garcomLogado, 'equipe');
-  const podeMesas = temPermissaoModulo(garcomLogado, 'mesas');
+  const podeQrCodes = temPermissaoModulo(garcomLogado, 'qrcodes');
   const podeConfiguracoes = temPermissaoModulo(garcomLogado, 'configuracoes');
 
   // Configuração global SaaS (WhatsApp de Suporte definido pelo Super Admin)
@@ -472,7 +472,7 @@ export function Admin() {
                 </button>
               )}
 
-              {(podeConfiguracoes || podeMesas) && (
+              {(podeConfiguracoes || podeQrCodes) && (
                 <button
                   type="button"
                   onClick={() => navigate('/admin/qrcodes')}
@@ -483,7 +483,14 @@ export function Admin() {
                     <span className="text-sm font-normal text-slate-800 truncate">QR Codes das Mesas</span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs text-slate-400 hidden sm:inline">Plaquinhas e cardápio digital</span>
+                    {moduloContratado('qrcodes') ? (
+                      <span className="text-xs text-slate-400 hidden sm:inline">Plaquinhas e cardápio digital</span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium">
+                        <LucideIcons.Lock size={11} strokeWidth={2} />
+                        Adicional
+                      </span>
+                    )}
                     <LucideIcons.ChevronRight
                       size={15}
                       strokeWidth={1.8}
@@ -508,6 +515,25 @@ export function Admin() {
                       <span className="text-xs text-slate-400 truncate max-w-36 sm:max-w-48">
                         {dadosEmpresa?.nome_exibicao || dadosEmpresa?.nome_fantasia || 'Editar dados'}
                       </span>
+                      <LucideIcons.ChevronRight
+                        size={15}
+                        strokeWidth={1.8}
+                        className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all"
+                      />
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/admin/modulos')}
+                    className="group w-full flex items-center justify-between px-4 py-3 rounded-4xl hover:bg-white hover:shadow-2xs transition-all duration-150 text-left cursor-pointer active:scale-[0.99]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <LucideIcons.Layers size={18} strokeWidth={1.8} className="text-slate-700 shrink-0" />
+                      <span className="text-sm font-normal text-slate-800 truncate">Módulos e Upgrades</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-slate-400 hidden sm:inline">Adicionais do plano</span>
                       <LucideIcons.ChevronRight
                         size={15}
                         strokeWidth={1.8}

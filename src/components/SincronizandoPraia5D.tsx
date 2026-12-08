@@ -5,114 +5,50 @@ interface SincronizandoPraia5DProps {
   modo?: 'tela' | 'bloco' | 'flutuante';
 }
 
-function GuardaSol5DSlate() {
+function GuardaSolSlate() {
   return (
     <svg
-      viewBox="0 0 64 64"
+      viewBox="0 0 24 24"
       aria-hidden="true"
-      className="w-11 h-11 text-slate-700"
+      className="w-7 h-7 text-slate-600"
       fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {/* Halo orbital 5D */}
-      <ellipse
-        cx="32"
-        cy="30"
-        rx="22"
-        ry="5.5"
-        className="text-slate-300"
-        stroke="currentColor"
-        strokeWidth="0.9"
-        strokeDasharray="3 3"
-      />
-      {/* Cúpula arqueada inspirada na logo do sistema */}
-      <path
-        d="M 11 31 C 14 14, 50 14, 53 31 Z"
-        className="fill-slate-100/80 text-slate-700"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      {/* Nervuras 5D da cúpula */}
-      <path d="M 32 18 L 32 31" className="text-slate-500" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M 32 18 Q 22 22 21 31" className="text-slate-400" stroke="currentColor" strokeWidth="1.2" />
-      <path d="M 32 18 Q 42 22 43 31" className="text-slate-400" stroke="currentColor" strokeWidth="1.2" />
-      {/* Ponteira superior e haste com gancho */}
-      <circle cx="32" cy="14.5" r="1.8" fill="currentColor" />
-      <path d="M 32 31 L 32 47 C 32 51, 38 51, 38 47" stroke="currentColor" strokeWidth="2.1" />
+      <path d="M12 2v1" />
+      <path d="M21 12a9 9 0 0 0-18 0Z" />
+      <path d="M12 3c-2.6 2.3-4 5.5-4.2 9" />
+      <path d="M12 3c2.6 2.3 4 5.5 4.2 9" />
+      <path d="M12 12v7a2 2 0 0 0 4 0" />
     </svg>
   );
 }
 
-function CocoCanudo5DSlate() {
+function CocoSlate() {
   return (
     <svg
-      viewBox="0 0 64 64"
+      viewBox="0 0 24 24"
       aria-hidden="true"
-      className="w-11 h-11 text-slate-700"
+      className="w-7 h-7 text-slate-600"
       fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {/* Canudo dobrado listrado */}
-      <path
-        d="M 33 25 L 39 12 C 40 9.5, 43 8.5, 46 9 L 54 11"
-        className="text-slate-600"
-        stroke="currentColor"
-        strokeWidth="2.3"
-      />
-      <path
-        d="M 34.5 23 L 40 12.5 L 53 11.2"
-        className="text-slate-300"
-        stroke="currentColor"
-        strokeWidth="0.9"
-        strokeDasharray="2.5 2.5"
-      />
-      {/* Abertura superior concêntrica do coco */}
-      <ellipse
-        cx="31"
-        cy="26"
-        rx="12.5"
-        ry="4.5"
-        transform="rotate(-7 31 26)"
-        className="fill-slate-100/80 text-slate-700"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      />
-      <ellipse
-        cx="31"
-        cy="26"
-        rx="8.5"
-        ry="2.6"
-        transform="rotate(-7 31 26)"
-        className="text-slate-400"
-        stroke="currentColor"
-        strokeWidth="1"
-      />
-      {/* Corpo geodésico 5D */}
-      <path
-        d="M 18.5 27.5 C 14 38, 17 51.5, 28 54.5 C 37 56.5, 44 51, 46 42 C 47.5 34.5, 45 28.5, 43 24.5"
-        className="fill-slate-100/75 text-slate-700"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path d="M 25 30.5 C 22 40, 23.5 49, 29.5 54.5" className="text-slate-400" stroke="currentColor" strokeWidth="1" />
-      <path d="M 36.5 29.5 C 39 39, 38 48, 34 54" className="text-slate-400" stroke="currentColor" strokeWidth="1" />
-      <path
-        d="M 17 39 Q 31.5 44, 45.5 38"
-        className="text-slate-400"
-        stroke="currentColor"
-        strokeWidth="0.9"
-        strokeDasharray="2.5 2.5"
-      />
+      <path d="M6.5 10.5C5.3 13.8 6.5 18.6 10.4 20.3a4.2 4.2 0 0 0 3.2 0c3.9-1.7 5.1-6.5 3.9-9.8" />
+      <ellipse cx="12" cy="10.2" rx="5.5" ry="2" />
+      <path d="M9.2 15c1.7.7 3.9.7 5.6 0" />
+      <path d="M13.2 9.4 15.2 4.8a1.4 1.4 0 0 1 1.6-.8L19.5 4.5" />
     </svg>
   );
 }
 
 /**
- * Indicador vetorial 5D monocromático (Slate) sem texto:
- * Alterna estritamente um ícone por vez (Guarda-Sol da marca ⇄ Coco com Canudo)
- * girando em perspectiva 5D sobre a página atual levemente desfocada.
+ * Indicador vetorial 5D minimalista Slate (Guarda-Sol ⇄ Coco com Canudo)
+ * com giro vertical de cima para baixo sobre fundo vidro embaçado translúcido.
  */
 export function SincronizandoPraia5D({ modo = 'tela' }: SincronizandoPraia5DProps) {
   const [indiceAtivo, setIndiceAtivo] = useState<0 | 1>(0);
@@ -120,13 +56,13 @@ export function SincronizandoPraia5D({ modo = 'tela' }: SincronizandoPraia5DProp
   useEffect(() => {
     const intervalo = setInterval(() => {
       setIndiceAtivo((prev) => (prev === 0 ? 1 : 0));
-    }, 1150);
+    }, 1300);
     return () => clearInterval(intervalo);
   }, []);
 
   const emblema = (
-    <div className="relative w-20 h-20 rounded-full bg-white/90 border border-slate-200/90 shadow-xl backdrop-blur-md flex items-center justify-center select-none">
-      {/* Anel orbital sutil */}
+    <div className="relative w-18 h-18 rounded-full bg-white/95 border border-slate-200/90 shadow-lg backdrop-blur-md flex items-center justify-center select-none">
+      {/* Anel giroscópico 5D sutil */}
       <svg
         viewBox="0 0 80 80"
         aria-hidden="true"
@@ -136,16 +72,16 @@ export function SincronizandoPraia5D({ modo = 'tela' }: SincronizandoPraia5DProp
         <circle
           cx="40"
           cy="40"
-          r="35"
+          r="34"
           stroke="currentColor"
-          strokeWidth="1.2"
-          strokeDasharray="16 8 4 8"
+          strokeWidth="1.3"
+          strokeDasharray="16 10"
         />
       </svg>
 
-      {/* Apenas um elemento 5D montado por vez, revezando com giro em perspectiva */}
-      <div key={indiceAtivo} className="w-11 h-11 flex items-center justify-center animate-sync-giro-5d">
-        {indiceAtivo === 0 ? <GuardaSol5DSlate /> : <CocoCanudo5DSlate />}
+      {/* Apenas um elemento 5D montado por vez, revezando com giro vertical 5D */}
+      <div key={indiceAtivo} className="w-8 h-8 flex items-center justify-center animate-sync-giro-5d">
+        {indiceAtivo === 0 ? <GuardaSolSlate /> : <CocoSlate />}
       </div>
     </div>
   );
@@ -163,7 +99,7 @@ export function SincronizandoPraia5D({ modo = 'tela' }: SincronizandoPraia5DProp
       role="status"
       aria-live="polite"
       aria-label="Sincronizando"
-      className="fixed inset-0 z-90 bg-slate-900/10 backdrop-blur-xs flex items-center justify-center p-4 pointer-events-none animate-in fade-in duration-200"
+      className="fixed inset-0 z-90 bg-white/45 backdrop-blur-md flex items-center justify-center p-4 pointer-events-none animate-in fade-in duration-200"
     >
       {emblema}
     </div>
@@ -172,14 +108,15 @@ export function SincronizandoPraia5D({ modo = 'tela' }: SincronizandoPraia5DProp
 
 /**
  * Monitor leve global que exibe automaticamente o indicador flutuante 5D
- * apenas quando uma ação iniciada pelo usuário (clique em botão ou envio de formulário)
- * entra em carregamento e leva mais de 280ms para responder.
+ * apenas quando uma ação iniciada pelo usuário entra em carregamento real (spinner/aria-busy)
+ * e leva mais de 280ms para responder, encerrando imediatamente se o elemento desmontar ou navegar.
  */
 export function MonitorSincronizacaoGlobal5D() {
   const [visivel, setVisivel] = useState(false);
   const timerExibirRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerJanelaRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerSegurancaRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const intervalCheckRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const observerRef = useRef<MutationObserver | null>(null);
 
   useEffect(() => {
@@ -196,6 +133,10 @@ export function MonitorSincronizacaoGlobal5D() {
         clearTimeout(timerSegurancaRef.current);
         timerSegurancaRef.current = null;
       }
+      if (intervalCheckRef.current) {
+        clearInterval(intervalCheckRef.current);
+        intervalCheckRef.current = null;
+      }
       if (observerRef.current) {
         observerRef.current.disconnect();
         observerRef.current = null;
@@ -208,11 +149,9 @@ export function MonitorSincronizacaoGlobal5D() {
       if (!botao || botao.disabled) return;
 
       const estaCarregando = () =>
-        !botao.isConnected
-          ? false
-          : botao.disabled ||
-            botao.getAttribute('aria-busy') === 'true' ||
-            Boolean(botao.querySelector('.animate-spin'));
+        botao.isConnected &&
+        (botao.getAttribute('aria-busy') === 'true' ||
+          Boolean(botao.querySelector('.animate-spin')));
 
       const iniciarSeAtivo = () => {
         if (!estaCarregando()) return false;
@@ -225,8 +164,15 @@ export function MonitorSincronizacaoGlobal5D() {
             }
           }, 280);
         }
+        if (!intervalCheckRef.current) {
+          intervalCheckRef.current = setInterval(() => {
+            if (!botao.isConnected || !estaCarregando()) {
+              limparTudo();
+            }
+          }, 160);
+        }
         if (!timerSegurancaRef.current) {
-          timerSegurancaRef.current = setTimeout(limparTudo, 15000);
+          timerSegurancaRef.current = setTimeout(limparTudo, 8000);
         }
         return true;
       };
@@ -283,11 +229,13 @@ export function MonitorSincronizacaoGlobal5D() {
 
     document.addEventListener('click', handleClick, true);
     document.addEventListener('submit', handleSubmit, true);
+    window.addEventListener('popstate', limparTudo);
 
     return () => {
       limparTudo();
       document.removeEventListener('click', handleClick, true);
       document.removeEventListener('submit', handleSubmit, true);
+      window.removeEventListener('popstate', limparTudo);
     };
   }, []);
 

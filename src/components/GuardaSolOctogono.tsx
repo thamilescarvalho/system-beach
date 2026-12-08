@@ -10,7 +10,7 @@ export type VarianteGuardaSolOctogono =
 interface GuardaSolOctogonoProps {
   variante: VarianteGuardaSolOctogono;
   selecionado?: boolean;
-  tamanho?: 'card' | 'mini';
+  tamanho?: 'card' | 'mapa' | 'mini';
 }
 
 interface PaletaGuardaSol {
@@ -77,7 +77,12 @@ export function GuardaSolOctogono({
   tamanho = 'card'
 }: GuardaSolOctogonoProps) {
   const { corA, corB, corBorda, corVareta, sombra } = obterPaleta(variante, selecionado);
-  const dimensao = tamanho === 'mini' ? 'w-10 h-10' : 'w-20 h-20 sm:w-24 sm:h-24';
+  const dimensao =
+    tamanho === 'mini'
+      ? 'w-10 h-10'
+      : tamanho === 'mapa'
+        ? 'w-16 h-16 sm:w-22 sm:h-22'
+        : 'w-20 h-20 sm:w-24 sm:h-24';
 
   return (
     <svg

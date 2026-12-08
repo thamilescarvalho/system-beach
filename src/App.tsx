@@ -1,7 +1,7 @@
 // src/App.tsx
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
 
 import { AppProvider } from './context/AppProvider';
@@ -9,7 +9,9 @@ import { useAppContext } from './context/AppContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ConexaoStatus } from './components/ConexaoStatus';
 import { ModuloNaoContratado } from './components/ModuloNaoContratado';
+import { ErrorBoundarySistema } from './components/ErrorBoundarySistema';
 import { MonitorSincronizacaoGlobal5D, SincronizandoPraia5D } from './components/SincronizandoPraia5D';
+import { lazyComRetry } from './utils/carregamentoChunk';
 import type { ModuloPermissao } from './types';
 import {
   obterPrimeiraRotaPermitida,
@@ -21,28 +23,29 @@ import {
   obterConsentimentoCookies
 } from './utils/consentimentoCookies';
 
-// Páginas carregadas sob demanda (Code Splitting para internet móvel/oscilante)
-const LandingPage = lazy(() => import('./pages/LandingPage').then(m => ({ default: m.LandingPage })));
-const SuperAdminDashboard = lazy(() => import('./pages/SuperAdminDashboard').then(m => ({ default: m.SuperAdminDashboard })));
-const Cadastro = lazy(() => import('./pages/Cadastro').then(m => ({ default: m.Cadastro })));
-const Home = lazy(() => import('./pages/Home').then(m => ({ default: m.Home })));
-const MesasGarcom = lazy(() => import('./pages/MesasGarcom').then(m => ({ default: m.MesasGarcom })));
-const Comanda = lazy(() => import('./pages/Comanda').then(m => ({ default: m.Comanda })));
-const Painel = lazy(() => import('./pages/Painel').then(m => ({ default: m.Painel })));
-const Admin = lazy(() => import('./pages/Admin').then(m => ({ default: m.Admin })));
-const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
-const AdminUsuarios = lazy(() => import('./pages/AdminUsuarios').then(m => ({ default: m.AdminUsuarios })));
-const AdminFinanceiro = lazy(() => import('./pages/AdminFinanceiro').then(m => ({ default: m.AdminFinanceiro })));
-const AdminFinanceiroMetricas = lazy(() => import('./pages/AdminFinanceiroMetricas').then(m => ({ default: m.AdminFinanceiroMetricas })));
-const AdminImpressora = lazy(() => import('./pages/AdminImpressora').then(m => ({ default: m.AdminImpressora })));
-const AdminAssinatura = lazy(() => import('./pages/AdminAssinatura').then(m => ({ default: m.AdminAssinatura })));
-const AdminAssinaturaRenovar = lazy(() => import('./pages/AdminAssinaturaRenovar').then(m => ({ default: m.AdminAssinaturaRenovar })));
-const AdminQrCodes = lazy(() => import('./pages/AdminQrCodes').then(m => ({ default: m.AdminQrCodes })));
-const CardapioCliente = lazy(() => import('./pages/CardapioCliente').then(m => ({ default: m.CardapioCliente })));
-const Estoque = lazy(() => import('./pages/Estoque').then(m => ({ default: m.Estoque })));
-const Cozinha = lazy(() => import('./pages/Cozinha').then(m => ({ default: m.Cozinha })));
-const AssinaturaPendente = lazy(() => import('./pages/AssinaturaPendente').then(m => ({ default: m.AssinaturaPendente })));
-const MeuPerfil = lazy(() => import('./pages/MeuPerfil').then(m => ({ default: m.MeuPerfil })));
+// Páginas carregadas sob demanda (Code Splitting com retry automático para internet móvel/HMR)
+const LandingPage = lazyComRetry(() => import('./pages/LandingPage').then(m => ({ default: m.LandingPage })));
+const SuperAdminDashboard = lazyComRetry(() => import('./pages/SuperAdminDashboard').then(m => ({ default: m.SuperAdminDashboard })));
+const Cadastro = lazyComRetry(() => import('./pages/Cadastro').then(m => ({ default: m.Cadastro })));
+const Home = lazyComRetry(() => import('./pages/Home').then(m => ({ default: m.Home })));
+const MesasGarcom = lazyComRetry(() => import('./pages/MesasGarcom').then(m => ({ default: m.MesasGarcom })));
+const Comanda = lazyComRetry(() => import('./pages/Comanda').then(m => ({ default: m.Comanda })));
+const Painel = lazyComRetry(() => import('./pages/Painel').then(m => ({ default: m.Painel })));
+const Admin = lazyComRetry(() => import('./pages/Admin').then(m => ({ default: m.Admin })));
+const Login = lazyComRetry(() => import('./pages/Login').then(m => ({ default: m.Login })));
+const AdminUsuarios = lazyComRetry(() => import('./pages/AdminUsuarios').then(m => ({ default: m.AdminUsuarios })));
+const AdminFinanceiro = lazyComRetry(() => import('./pages/AdminFinanceiro').then(m => ({ default: m.AdminFinanceiro })));
+const AdminFinanceiroMetricas = lazyComRetry(() => import('./pages/AdminFinanceiroMetricas').then(m => ({ default: m.AdminFinanceiroMetricas })));
+const AdminImpressora = lazyComRetry(() => import('./pages/AdminImpressora').then(m => ({ default: m.AdminImpressora })));
+const AdminAssinatura = lazyComRetry(() => import('./pages/AdminAssinatura').then(m => ({ default: m.AdminAssinatura })));
+const AdminAssinaturaRenovar = lazyComRetry(() => import('./pages/AdminAssinaturaRenovar').then(m => ({ default: m.AdminAssinaturaRenovar })));
+const AdminModulos = lazyComRetry(() => import('./pages/AdminModulos').then(m => ({ default: m.AdminModulos })));
+const AdminQrCodes = lazyComRetry(() => import('./pages/AdminQrCodes').then(m => ({ default: m.AdminQrCodes })));
+const CardapioCliente = lazyComRetry(() => import('./pages/CardapioCliente').then(m => ({ default: m.CardapioCliente })));
+const Estoque = lazyComRetry(() => import('./pages/Estoque').then(m => ({ default: m.Estoque })));
+const Cozinha = lazyComRetry(() => import('./pages/Cozinha').then(m => ({ default: m.Cozinha })));
+const AssinaturaPendente = lazyComRetry(() => import('./pages/AssinaturaPendente').then(m => ({ default: m.AssinaturaPendente })));
+const MeuPerfil = lazyComRetry(() => import('./pages/MeuPerfil').then(m => ({ default: m.MeuPerfil })));
 
 function CarregandoTela() {
   return <SincronizandoPraia5D />;
@@ -74,41 +77,18 @@ function GestaoRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function QrCodesRoute({ children }: { children: ReactNode }) {
-  const contexto = useAppContext();
-  const cargo = contexto.garcomLogado?.cargo;
-  const podeEntrar =
-    cargo === 'admin' ||
-    cargo === 'super_admin' ||
-    temPermissaoModulo(contexto.garcomLogado, 'mesas') ||
-    temPermissaoModulo(contexto.garcomLogado, 'configuracoes');
-
-  if (!podeEntrar) {
-    return <Navigate to={obterPrimeiraRotaPermitida(contexto.garcomLogado)} replace />;
-  }
-  return <>{children}</>;
-}
-
 function SuperAdminRoute({ children }: { children: ReactNode }) {
   const contexto = useAppContext();
 
+  if (contexto.garcomLogado?.cargo === 'super_admin') {
+    return <>{children}</>;
+  }
+
   if (contexto.carregandoContexto) {
-    if (contexto.garcomLogado?.cargo === 'super_admin') {
-      return (
-        <>
-          {children}
-          <SincronizandoPraia5D />
-        </>
-      );
-    }
     return <SincronizandoPraia5D />;
   }
 
-  if (!contexto.garcomLogado || contexto.garcomLogado.cargo !== 'super_admin') {
-    return <Navigate to="/login" replace />;
-  }
-
-  return <>{children}</>;
+  return <Navigate to="/login" replace />;
 }
 
 function AuthRoute({ children }: { children: ReactNode }) {
@@ -172,31 +152,13 @@ function RootRoute() {
   );
 }
 
-export function App() {
-  const [analyticsPermitido, setAnalyticsPermitido] = useState<boolean>(
-    () => Boolean(obterConsentimentoCookies()?.analiticos)
-  );
-
-  useEffect(() => {
-    const atualizarAnalytics = () => {
-      setAnalyticsPermitido(Boolean(obterConsentimentoCookies()?.analiticos));
-    };
-
-    window.addEventListener(EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO, atualizarAnalytics);
-    window.addEventListener('storage', atualizarAnalytics);
-    return () => {
-      window.removeEventListener(EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO, atualizarAnalytics);
-      window.removeEventListener('storage', atualizarAnalytics);
-    };
-  }, []);
+function ConteudoRotasComBoundary() {
+  const location = useLocation();
 
   return (
-    <AppProvider>
-      <ConexaoStatus />
-      <MonitorSincronizacaoGlobal5D />
-      <BrowserRouter>
-        <Suspense fallback={<CarregandoTela />}>
-          <Routes>
+    <ErrorBoundarySistema resetKey={location.pathname}>
+      <Suspense fallback={<CarregandoTela />}>
+        <Routes>
           {/* ROTAS PÚBLICAS */}
           <Route path="/landing" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
@@ -247,7 +209,10 @@ export function App() {
             <ProtectedRoute><ModuloRoute modulo="configuracoes"><AdminImpressora /></ModuloRoute></ProtectedRoute>
           } />
           <Route path="/admin/qrcodes" element={
-            <ProtectedRoute><QrCodesRoute><AdminQrCodes /></QrCodesRoute></ProtectedRoute>
+            <ProtectedRoute><ModuloRoute modulo="qrcodes"><AdminQrCodes /></ModuloRoute></ProtectedRoute>
+          } />
+          <Route path="/admin/modulos" element={
+            <ProtectedRoute><GestaoRoute><AdminModulos /></GestaoRoute></ProtectedRoute>
           } />
           <Route path="/admin/assinatura" element={
             <ProtectedRoute><ModuloRoute modulo="configuracoes"><AdminAssinatura /></ModuloRoute></ProtectedRoute>
@@ -258,8 +223,36 @@ export function App() {
 
           {/* FALLBACK */}
           <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
+        </Routes>
+      </Suspense>
+    </ErrorBoundarySistema>
+  );
+}
+
+export function App() {
+  const [analyticsPermitido, setAnalyticsPermitido] = useState<boolean>(
+    () => Boolean(obterConsentimentoCookies()?.analiticos)
+  );
+
+  useEffect(() => {
+    const atualizarAnalytics = () => {
+      setAnalyticsPermitido(Boolean(obterConsentimentoCookies()?.analiticos));
+    };
+
+    window.addEventListener(EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO, atualizarAnalytics);
+    window.addEventListener('storage', atualizarAnalytics);
+    return () => {
+      window.removeEventListener(EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO, atualizarAnalytics);
+      window.removeEventListener('storage', atualizarAnalytics);
+    };
+  }, []);
+
+  return (
+    <AppProvider>
+      <ConexaoStatus />
+      <MonitorSincronizacaoGlobal5D />
+      <BrowserRouter>
+        <ConteudoRotasComBoundary />
       </BrowserRouter>
       {analyticsPermitido && <Analytics />}
     </AppProvider>

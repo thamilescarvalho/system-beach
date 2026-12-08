@@ -128,6 +128,39 @@ serve(async (req: Request) => {
 
     const payment = (await mpRes.json()) as MercadoPagoPaymentResponse
     const rawRef = payment.external_reference || ''
+
+    if (payment.status === 'approved' && rawRef.startsWith('MODULO|')) {
+      const [, empIdMod, modIdRaw, cicloModRaw] = rawRef.split('|')
+      if (empIdMod && modIdRaw) {
+        const modId = modIdRaw === 'qrcodes' ? 'qrcodes' : 'financeiro'
+        const cicloInfoMod = CICLOS_VIGENCIA[cicloModRaw || 'mensal'] || CICLOS_VIGENCIA.mensal
+        const mesesMod =
+          cicloInfoMod.id === 'anual' ? 12 : cicloInfoMod.id === 'semestral' ? 6 : cicloInfoMod.id === 'trimestral' ? 3 : 1
+        const valorPagoReal = Number(payment.transaction_amount || 0)
+        const valorMensal =
+          valorPagoReal > 0
+            ? Number((valorPagoReal / mesesMod).toFixed(2))
+            : modId === 'qrcodes'
+              ? 24.90
+              : 29.90
+
+        await supabaseAdmin.rpc('confirmar_pagamento_modulo_mp', {
+          p_empresa_id: empIdMod,
+          p_modulo_id: modId,
+          p_ciclo_id: cicloInfoMod.id,
+          p_dias_vigencia: cicloInfoMod.dias,
+          p_valor_mensal: valorMensal,
+          p_valor_pago: valorPagoReal > 0 ? valorPagoReal : Number((valorMensal * mesesMod).toFixed(2)),
+          p_payment_id: String(payment.id)
+        })
+      }
+
+      return new Response(JSON.stringify({ success: true }), {
+        headers: { 'Content-Type': 'application/json' },
+        status: 200
+      })
+    }
+
     const [empresaId, cicloRef] = rawRef.split(/[|_]/)
 
     if (payment.status === 'approved' && empresaId) {

@@ -10,6 +10,7 @@ import {
   obterConfiguracaoGlobalLocal,
   carregarConfiguracaoGlobalSaaS,
   calcularCiclosAssinaturaParaEmpresa,
+  obterPrecoMensalModulo,
   EVENTO_CONFIG_SAAS_ATUALIZADA,
   type ConfiguracaoGlobalSaaS
 } from '../utils/configuracoesSaaS';
@@ -127,7 +128,8 @@ function salvarRegistroCancelamentoLocal(
 }
 
 const TAGS_CURTAS_MODULO: Partial<Record<ModuloPermissao, readonly string[]>> = {
-  financeiro: ['Fluxo de Caixa', 'Contas & PIX', 'Notas de Estoque', 'Lucro & BI']
+  financeiro: ['Fluxo de Caixa', 'Contas & PIX', 'Notas de Estoque', 'Lucro & BI'],
+  qrcodes: ['Cardápio na Mesa', 'Sem Baixar App', 'Direto no Bar/KDS', 'Plaquinhas Prontas']
 };
 
 const ICONES_MODULO: Record<DefinicaoModuloPermissao['icone'], LucideIcons.LucideIcon> = {
@@ -137,6 +139,7 @@ const ICONES_MODULO: Record<DefinicaoModuloPermissao['icone'], LucideIcons.Lucid
   Package: LucideIcons.Package,
   BarChart3: LucideIcons.BarChart3,
   Users: LucideIcons.Users,
+  QrCode: LucideIcons.QrCode,
   Settings: LucideIcons.Settings
 };
 
@@ -233,6 +236,33 @@ function IlustracaoFinanceiroCoco5D({ ativo }: { ativo: boolean }) {
   );
 }
 
+function IlustracaoQrCode5D({ ativo }: { ativo: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute -right-1 -bottom-1 w-32 h-24 sm:w-40 sm:h-28 select-none ${
+        ativo ? 'text-emerald-700/25' : 'text-slate-300/75'
+      }`}
+    >
+      <svg viewBox="0 0 180 125" className="w-full h-full" fill="none" strokeLinecap="round" strokeLinejoin="round">
+        {/* Base isométrica da plaquinha de mesa */}
+        <path d="M 38 104 L 96 86 L 148 102 L 90 118 Z" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" />
+        {/* Corpo frontal 5D da placa QR */}
+        <path d="M 62 24 L 114 14 L 114 88 L 62 98 Z" stroke="currentColor" strokeWidth="1.4" />
+        <path d="M 114 14 L 122 19 L 122 92 L 114 88" stroke="currentColor" strokeWidth="1" />
+        {/* Cantoneiras da matriz QR */}
+        <rect x="70" y="34" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.3" />
+        <rect x="95" y="29" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.3" />
+        <rect x="70" y="60" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.3" />
+        <path d="M 86 35 V 43 M 86 49 H 104 M 93 55 V 68 M 87 64 H 105" stroke="currentColor" strokeWidth="1.4" />
+        {/* Sinal wireless / onda de pedido */}
+        <path d="M 36 52 A 14 14 0 0 1 50 38" stroke="currentColor" strokeWidth="1.2" />
+        <path d="M 28 52 A 22 22 0 0 1 50 30" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" />
+      </svg>
+    </div>
+  );
+}
+
 export function AdminAssinatura() {
   const navigate = useNavigate();
   const { dadosEmpresa, moduloContratado, carregarDados, setGarcomLogado } = useAppContext();
@@ -308,7 +338,6 @@ export function AdminAssinatura() {
 
   useEffect(() => {
     const empresaId = dadosEmpresa?.id;
-    if (!empresaId) return;
     let cancelado = false;
 
     const carregarDetalhesModulos = async () => {
@@ -319,21 +348,26 @@ export function AdminAssinatura() {
           .eq('cobrado_a_parte', true)
           .order('ordem', { ascending: true });
 
-        const resEmpPrincipal = await supabase
-          .from('empresa_modulos')
-          .select('modulo_id, ativo, valor_mensal, observacao, ciclo_modulo, data_vencimento, cancelar_ao_vencer')
-          .eq('empresa_id', empresaId);
+        let empData: EmpresaModuloDetalhe[] | null = null;
+        let empError: { message?: string } | null = null;
 
-        let empData = resEmpPrincipal.data as EmpresaModuloDetalhe[] | null;
-        let empError = resEmpPrincipal.error;
-
-        if (empError) {
-          const resEmpFallback = await supabase
+        if (empresaId) {
+          const resEmpPrincipal = await supabase
             .from('empresa_modulos')
-            .select('modulo_id, ativo, valor_mensal, observacao')
+            .select('modulo_id, ativo, valor_mensal, observacao, ciclo_modulo, data_vencimento, cancelar_ao_vencer')
             .eq('empresa_id', empresaId);
-          empData = resEmpFallback.data as EmpresaModuloDetalhe[] | null;
-          empError = resEmpFallback.error;
+
+          empData = resEmpPrincipal.data as EmpresaModuloDetalhe[] | null;
+          empError = resEmpPrincipal.error;
+
+          if (empError) {
+            const resEmpFallback = await supabase
+              .from('empresa_modulos')
+              .select('modulo_id, ativo, valor_mensal, observacao')
+              .eq('empresa_id', empresaId);
+            empData = resEmpFallback.data as EmpresaModuloDetalhe[] | null;
+            empError = resEmpFallback.error;
+          }
         }
 
         const resCat = await resCatPromise;
@@ -343,10 +377,12 @@ export function AdminAssinatura() {
           setCatalogoRemoto(resCat.data as ModuloCatalogoRemoto[]);
         }
 
-        if (!empError && Array.isArray(empData)) {
+        if (empresaId && !empError && Array.isArray(empData)) {
           const mapa: Record<string, EmpresaModuloDetalhe> = {};
           for (const row of empData) {
-            mapa[row.modulo_id] = row;
+            if (row && typeof row.modulo_id === 'string') {
+              mapa[row.modulo_id] = row;
+            }
           }
           setModulosEmpresa(mapa);
         }
@@ -391,20 +427,29 @@ export function AdminAssinatura() {
   const infoVencimento = useMemo(() => {
     const status = dadosEmpresa?.status_assinatura || 'pendente';
     const dataStr = dadosEmpresa?.data_vencimento;
+    const padraoSemData = {
+      status,
+      dataFormatada: '—',
+      diasRestantes: null as number | null,
+      vencida: status !== 'ativa',
+      progressoPct: 0
+    };
 
-    if (!dataStr) {
-      return {
-        status,
-        dataFormatada: '—',
-        diasRestantes: null as number | null,
-        vencida: status !== 'ativa',
-        progressoPct: 0
-      };
+    if (typeof dataStr !== 'string' || !dataStr.trim()) {
+      return padraoSemData;
     }
 
     const apenasData = dataStr.split('T')[0];
     const [ano, mes, dia] = apenasData.split('-').map(Number);
-    const dataLimite = new Date(ano, (mes || 1) - 1, dia || 1, 23, 59, 59, 999);
+    if (!ano || !mes || !dia) {
+      return padraoSemData;
+    }
+
+    const dataLimite = new Date(ano, mes - 1, dia, 23, 59, 59, 999);
+    if (Number.isNaN(dataLimite.getTime())) {
+      return padraoSemData;
+    }
+
     const agora = new Date();
     const diffDias = Math.ceil((dataLimite.getTime() - agora.getTime()) / (1000 * 60 * 60 * 24));
     const progressoPct = Math.max(0, Math.min(100, Math.round((diffDias / 30) * 100)));
@@ -420,9 +465,14 @@ export function AdminAssinatura() {
 
   const modulosAddOnVitrine = useMemo<ModuloAddOnVitrine[]>(() => {
     const definicoesLocal = obterModulosAdicionaisCatalogo();
-    const mapaRemoto = new Map(catalogoRemoto.map((item) => [item.id, item]));
+    const remotosValidos = Array.isArray(catalogoRemoto)
+      ? catalogoRemoto.filter(
+          (item): item is ModuloCatalogoRemoto => Boolean(item && typeof item.id === 'string')
+        )
+      : [];
+    const mapaRemoto = new Map(remotosValidos.map((item) => [item.id, item]));
     const idsOrdenados = new Set<string>([
-      ...catalogoRemoto.map((c) => c.id),
+      ...remotosValidos.map((c) => c.id),
       ...definicoesLocal.map((d) => d.id)
     ]);
 
@@ -439,6 +489,21 @@ export function AdminAssinatura() {
         ? ativoNoPlano || ehModuloVigente(detalhe.ativo, detalhe.data_vencimento)
         : ativoNoPlano;
 
+      const beneficiosBase = Array.isArray(defLocal?.beneficios) ? defLocal.beneficios : [];
+      const tagsBase = TAGS_CURTAS_MODULO[modId] || beneficiosBase.slice(0, 3);
+      const valorDetalhe = Number(detalhe?.valor_mensal ?? 0);
+      const unicoModuloAtivo =
+        Array.isArray(dadosEmpresa?.modulos_ativos) &&
+        dadosEmpresa.modulos_ativos.length === 1 &&
+        dadosEmpresa.modulos_ativos[0] === modId;
+      const valorContratado = detalhe
+        ? Number.isFinite(valorDetalhe) && valorDetalhe >= 0
+          ? valorDetalhe
+          : 0
+        : unicoModuloAtivo
+          ? Math.max(0, Number(dadosEmpresa?.valor_modulos_mensal ?? 0) || 0)
+          : 0;
+
       resultado.push({
         id: modId,
         titulo: rem?.nome || defLocal?.titulo || modId,
@@ -446,20 +511,24 @@ export function AdminAssinatura() {
         descricao: rem?.descricao || defLocal?.descricao || '',
         rotaPrincipal: defLocal?.rotaPrincipal || `/admin/${modId}`,
         icone: defLocal?.icone || 'BarChart3',
-        tags: TAGS_CURTAS_MODULO[modId] || (defLocal?.beneficios ?? []).slice(0, 3),
-        beneficios: defLocal?.beneficios || [],
-        valorMensalSugerido: Number(rem?.valor_mensal_sugerido ?? 0),
+        tags: Array.isArray(tagsBase) ? tagsBase : [],
+        beneficios: beneficiosBase,
+        valorMensalSugerido: obterPrecoMensalModulo(configSaaS, modId, rem?.valor_mensal_sugerido),
         contratado,
-        valorContratado: detalhe
-          ? Number(detalhe.valor_mensal ?? 0)
-          : Number(dadosEmpresa?.valor_modulos_mensal ?? 0),
+        valorContratado,
         cicloModulo: detalhe?.ciclo_modulo ?? null,
         dataVencimento: detalhe?.data_vencimento ?? null,
         cancelarAoVencer: Boolean(detalhe?.cancelar_ao_vencer)
       });
     }
     return resultado;
-  }, [catalogoRemoto, modulosEmpresa, moduloContratado, dadosEmpresa?.valor_modulos_mensal]);
+  }, [
+    catalogoRemoto,
+    configSaaS,
+    modulosEmpresa,
+    moduloContratado,
+    dadosEmpresa
+  ]);
 
   const moduloModalSelecionado = useMemo(
     () => (moduloModalId ? modulosAddOnVitrine.find((m) => m.id === moduloModalId) || null : null),
@@ -468,8 +537,13 @@ export function AdminAssinatura() {
 
   const modulosBase = useMemo(() => obterModulosPlanoBase(), []);
 
-  const formatarMoeda = (valor: number) =>
-    valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const formatarMoeda = (valor: unknown) => {
+    const num = typeof valor === 'number' ? valor : Number(valor ?? 0);
+    return (Number.isFinite(num) ? num : 0).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL'
+    });
+  };
 
   const assinaturaOk = infoVencimento.status === 'ativa' && !infoVencimento.vencida;
   const emTeste = infoVencimento.status === 'degustacao' && !infoVencimento.vencida;
@@ -493,7 +567,7 @@ export function AdminAssinatura() {
   const nomeEstabelecimento = dadosEmpresa?.nome_fantasia || NOME_PADRAO_SISTEMA;
 
   const solicitarModuloWhatsapp = (nomeModulo: string) => {
-    const digitos = (configSaaS.whatsappSuporte || '5585920008349').replace(/\D/g, '');
+    const digitos = String(configSaaS?.whatsappSuporte || '5585920008349').replace(/\D/g, '');
     const numeroFinal = digitos.startsWith('55') ? digitos : `55${digitos}`;
     const msg = `Olá! Gostaria de ativar o módulo *${nomeModulo}* para *${nomeEstabelecimento}*.`;
     window.open(
@@ -1074,6 +1148,25 @@ export function AdminAssinatura() {
 
           {/* COLUNA DIREITA: MÓDULOS CLICÁVEIS + CHIPS INCLUSOS */}
           <section className="lg:col-span-6 space-y-4">
+            <div className="flex items-center justify-between gap-3 px-1">
+              <div>
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Módulos adicionais
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Contrate recursos extras e ative em segundos
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/admin/modulos')}
+                className="h-8 px-3 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 shadow-2xs transition-colors shrink-0 cursor-pointer"
+              >
+                <LucideIcons.Layers size={13} className="text-emerald-600" />
+                <span>Vitrine de Módulos</span>
+              </button>
+            </div>
+
             {/* Cards Clicáveis de Módulos Adicionais */}
             {modulosAddOnVitrine.map((mod) => {
               const Icone = ICONES_MODULO[mod.icone] || LucideIcons.BarChart3;
@@ -1090,7 +1183,11 @@ export function AdminAssinatura() {
                       : 'bg-white border-slate-200/80 hover:border-emerald-300'
                   }`}
                 >
-                  <IlustracaoFinanceiroCoco5D ativo={mod.contratado} />
+                  {mod.id === 'qrcodes' ? (
+                    <IlustracaoQrCode5D ativo={mod.contratado} />
+                  ) : (
+                    <IlustracaoFinanceiroCoco5D ativo={mod.contratado} />
+                  )}
 
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-start gap-3.5 min-w-0">
@@ -1436,14 +1533,29 @@ export function AdminAssinatura() {
                   <LucideIcons.ArrowRight size={14} />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => solicitarModuloWhatsapp(moduloModalSelecionado.titulo)}
-                  className="flex-1 h-10 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
-                >
-                  <LucideIcons.MessageCircle size={14} />
-                  <span>Contratar no WhatsApp</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => solicitarModuloWhatsapp(moduloModalSelecionado.titulo)}
+                    title="Falar com suporte no WhatsApp"
+                    aria-label="Falar com suporte no WhatsApp"
+                    className="h-10 w-10 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                  >
+                    <LucideIcons.MessageCircle size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const modId = moduloModalSelecionado.id;
+                      setModuloModalId(null);
+                      navigate(`/admin/modulos?contratar=${modId}`);
+                    }}
+                    className="flex-1 h-10 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                  >
+                    <LucideIcons.Zap size={14} />
+                    <span>Contratar e ativar agora</span>
+                  </button>
+                </>
               )}
             </div>
           </div>

@@ -1383,16 +1383,20 @@ export function CardapioCliente() {
     const titulo =
       tipoErro === 'QR_PAUSADO'
         ? 'Pedidos por QR pausados nesta mesa'
-        : tipoErro === 'ESTABELECIMENTO_INDISPONIVEL'
-          ? 'Cardápio temporariamente indisponível'
-          : 'QR Code não encontrado';
+        : tipoErro === 'MODULO_NAO_CONTRATADO'
+          ? 'Cardápio digital indisponível'
+          : tipoErro === 'ESTABELECIMENTO_INDISPONIVEL'
+            ? 'Cardápio temporariamente indisponível'
+            : 'QR Code não encontrado';
 
     const descricao =
       tipoErro === 'QR_PAUSADO'
         ? `O autoatendimento da Mesa ${String(dados?.numero_mesa ?? '').padStart(2, '0')} foi pausado. Solicite atendimento ao garçom.`
-        : tipoErro === 'ESTABELECIMENTO_INDISPONIVEL'
-          ? 'Este estabelecimento não está aceitando pedidos pelo cardápio digital no momento.'
-          : erroCarga || 'Verifique se apontou a câmera para a plaquinha atual da mesa.';
+        : tipoErro === 'MODULO_NAO_CONTRATADO'
+          ? 'O autoatendimento por QR Code não está habilitado neste estabelecimento. Solicite atendimento ao garçom.'
+          : tipoErro === 'ESTABELECIMENTO_INDISPONIVEL'
+            ? 'Este estabelecimento não está aceitando pedidos pelo cardápio digital no momento.'
+            : erroCarga || 'Verifique se apontou a câmera para a plaquinha atual da mesa.';
 
     return (
       <div className="min-h-dvh bg-slate-100/80 flex items-center justify-center p-4 relative overflow-hidden">

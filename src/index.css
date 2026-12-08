@@ -224,48 +224,49 @@ html {
 }
 
 /* ==============================================================================
-   SINCRONIZAÇÃO 5D (GUARDA-SOL ⇄ COCO VERDE COM CANUDO — SLATE MONOCROMÁTICO)
+   SINCRONIZAÇÃO 5D (GUARDA-SOL ⇄ COCO GELADO COM CANUDO — GIRO VERTICAL 5D)
    ============================================================================== */
 @keyframes sync-giro-5d {
   0% {
     opacity: 0;
-    transform: perspective(420px) rotateY(-90deg) rotateX(10deg) scale(0.82);
+    transform: perspective(520px) translate3d(0, -10px, -16px) rotateX(180deg) scale(0.78);
   }
-  18% {
+  24% {
     opacity: 1;
-    transform: perspective(420px) rotateY(-12deg) rotateX(6deg) scale(1.03);
+    transform: perspective(520px) translate3d(0, 1px, 6px) rotateX(-10deg) scale(1.04);
   }
-  50% {
+  45%,
+  62% {
     opacity: 1;
-    transform: perspective(420px) rotateY(14deg) rotateX(-6deg) scale(1.07);
-  }
-  82% {
-    opacity: 1;
-    transform: perspective(420px) rotateY(32deg) rotateX(4deg) scale(1.02);
+    transform: perspective(520px) translate3d(0, 0, 8px) rotateX(0deg) scale(1.02);
   }
   100% {
     opacity: 0;
-    transform: perspective(420px) rotateY(90deg) rotateX(-8deg) scale(0.82);
+    transform: perspective(520px) translate3d(0, 10px, -16px) rotateX(-180deg) scale(0.78);
   }
 }
 
 @keyframes sync-anel-5d {
-  0% {
-    transform: rotate(0deg);
-  }
+  0%,
   100% {
-    transform: rotate(360deg);
+    transform: perspective(520px) rotateX(18deg) scale(0.97);
+    opacity: 0.55;
+  }
+  50% {
+    transform: perspective(520px) rotateX(-18deg) scale(1.03);
+    opacity: 0.95;
   }
 }
 
 .animate-sync-giro-5d {
-  animation: sync-giro-5d 1.15s ease-in-out forwards;
+  animation: sync-giro-5d 1.3s var(--ease-fluid) forwards;
+  transform-style: preserve-3d;
   will-change: transform, opacity;
 }
 
 .animate-sync-anel-5d {
-  animation: sync-anel-5d 4s linear infinite;
-  will-change: transform;
+  animation: sync-anel-5d 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 /* ==============================================================================
@@ -400,6 +401,8 @@ html {
   .animate-wireframe-coco-5d,
   .animate-wireframe-guardasol-5d,
   .animate-wireframe-onda-5d,
+  .animate-sync-giro-5d,
+  .animate-sync-anel-5d,
   .animate-qr-backdrop,
   .animate-qr-sheet,
   .animate-qr-pop,

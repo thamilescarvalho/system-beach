@@ -25,6 +25,7 @@ const MAPA_ICONES_MODULO: Record<DefinicaoModuloPermissao['icone'], LucideIcons.
   Wallet: LucideIcons.Wallet,
   Package: LucideIcons.Package,
   BarChart3: LucideIcons.BarChart3,
+  QrCode: LucideIcons.QrCode,
   Users: LucideIcons.Users,
   Settings: LucideIcons.Settings
 };

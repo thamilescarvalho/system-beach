@@ -93,6 +93,48 @@ type ModoClonagemCardapio = 'mesclar' | 'substituir';
 type ModoEstoqueClonagem = 'manter' | 'zerar';
 
 const LISTA_CICLOS_IDS: IdCicloCobranca[] = ['mensal', 'trimestral', 'semestral', 'anual'];
+const CACHE_MASTER_EMPRESAS_KEY = 'tsystem_master_empresas_cache';
+
+const ABAS_MASTER: ReadonlyArray<{
+  id: AbaMaster;
+  label: string;
+  icone: React.ElementType;
+}> = [
+  { id: 'estabelecimentos', label: 'Estabelecimentos', icone: LucideIcons.Building2 },
+  { id: 'financeiro', label: 'Financeiro', icone: LucideIcons.Wallet },
+  { id: 'planos', label: 'Planos', icone: LucideIcons.Crown },
+  { id: 'mercadopago_cms', label: 'Checkout & Textos', icone: LucideIcons.CreditCard }
+];
+
+function lerCacheEmpresasMaster(): EmpresaMaster[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = sessionStorage.getItem(CACHE_MASTER_EMPRESAS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as EmpresaMaster[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function salvarCacheEmpresasMaster(lista: EmpresaMaster[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(CACHE_MASTER_EMPRESAS_KEY, JSON.stringify(lista));
+  } catch {
+    // Ignora falha de quota
+  }
+}
+
+function formatarResumoLicencaCard(emp: EmpresaMaster): string {
+  const ciclo = emp.ciclo_cobranca
+    ? `${emp.ciclo_cobranca.charAt(0).toUpperCase()}${emp.ciclo_cobranca.slice(1)}`
+    : 'Mensal';
+  if (!emp.data_vencimento) return `${ciclo} · Sem vencimento definido`;
+  const dataBR = emp.data_vencimento.split('T')[0].split('-').reverse().join('/');
+  return `${ciclo} · Venc. ${dataBR}`;
+}
 
 function extrairMensagemErro(error: unknown): string {
   if (!error) return 'Falha desconhecida no servidor.';
@@ -181,10 +223,11 @@ export function SuperAdminDashboard() {
   // Navegação Principal do Command Center
   const [abaAtiva, setAbaAtiva] = useState<AbaMaster>('estabelecimentos');
   const [menuAberto, setMenuAberto] = useState<boolean>(false);
-  const [empresas, setEmpresas] = useState<EmpresaMaster[]>([]);
+  const [empresas, setEmpresas] = useState<EmpresaMaster[]>(() => lerCacheEmpresasMaster());
   const [empresaIdsComSuperAdmin, setEmpresaIdsComSuperAdmin] = useState<Set<string>>(() => new Set());
   const [contagemUsuariosPorEmpresa, setContagemUsuariosPorEmpresa] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(() => lerCacheEmpresasMaster().length === 0);
+  const [sincronizandoManual, setSincronizandoManual] = useState<boolean>(false);
   const [toast, setToast] = useState<{ mensagem: string; tipo: 'sucesso' | 'erro' } | null>(null);
 
   // Modal de Confirmação 
@@ -358,13 +401,18 @@ export function SuperAdminDashboard() {
 
   const carregarEmpresas = useCallback(async () => {
     try {
-      // 1. Tenta a RPC Enterprise 'super_admin_listar_estabelecimentos' (SECURITY DEFINER)
-      // Essa RPC lê diretamente do banco sem ser afetada por filtros ou limitações de RLS client-side
-      const { data: rpcEmpresas, error: rpcError } = await supabase.rpc('super_admin_listar_estabelecimentos');
+      // 1. Executa RPC Enterprise e busca de vínculos Super Admin em paralelo (sem cascata sequencial)
+      const [resRpc, resUsersRpc] = await Promise.all([
+        supabase.rpc('super_admin_listar_estabelecimentos'),
+        supabase
+          .from('usuarios')
+          .select('id, email, cargo, empresa_id')
+          .is('deletado_em', null)
+      ]);
 
-      if (!rpcError && Array.isArray(rpcEmpresas)) {
+      if (!resRpc.error && Array.isArray(resRpc.data)) {
         const listaEmpresas = normalizarEmpresasSemTrialAutomatico(
-          rpcEmpresas as (EmpresaMaster & { total_usuarios?: number })[]
+          resRpc.data as (EmpresaMaster & { total_usuarios?: number })[]
         );
         const mapaContagem: Record<string, number> = {};
         const idsSuper = new Set<string>();
@@ -373,14 +421,8 @@ export function SuperAdminDashboard() {
           mapaContagem[e.id] = Number(e.total_usuarios || 0);
         }
 
-        // Identifica os estabelecimentos com Super Admin vinculado
-        const { data: usersData } = await supabase
-          .from('usuarios')
-          .select('id, email, cargo, empresa_id')
-          .is('deletado_em', null);
-
-        if (usersData) {
-          for (const u of usersData) {
+        if (resUsersRpc.data) {
+          for (const u of resUsersRpc.data) {
             if (!u.empresa_id) continue;
             if (ehUsuarioSuperAdmin(u)) {
               idsSuper.add(u.empresa_id);
@@ -393,6 +435,7 @@ export function SuperAdminDashboard() {
         }
 
         setEmpresas(listaEmpresas);
+        salvarCacheEmpresasMaster(listaEmpresas);
         setEmpresaIdsComSuperAdmin(idsSuper);
         setContagemUsuariosPorEmpresa(mapaContagem);
         return;
@@ -433,6 +476,7 @@ export function SuperAdminDashboard() {
       }
 
       setEmpresas(listaEmpresas);
+      salvarCacheEmpresasMaster(listaEmpresas);
       setEmpresaIdsComSuperAdmin(idsSuper);
       setContagemUsuariosPorEmpresa(mapaContagem);
     } catch {
@@ -441,6 +485,12 @@ export function SuperAdminDashboard() {
       setLoading(false);
     }
   }, [cargoLogado, empresaIdLogado, mostrarToast, normalizarEmpresasSemTrialAutomatico]);
+
+  useEffect(() => {
+    if (!loading) {
+      salvarCacheEmpresasMaster(empresas);
+    }
+  }, [empresas, loading]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -1527,13 +1577,6 @@ export function SuperAdminDashboard() {
     setMenuAberto(false);
   };
 
-  const aplicarFiltroMenu = (status: FiltroStatusEmpresa) => {
-    setAbaAtiva('estabelecimentos');
-    setEmpresaSelecionada(null);
-    setFiltroStatus(status);
-    setMenuAberto(false);
-  };
-
   const handleCopiarWebhookMenu = () => {
     navigator.clipboard
       .writeText(urlWebhookOficial)
@@ -1548,9 +1591,13 @@ export function SuperAdminDashboard() {
 
   const handleAtualizarDadosMenu = async () => {
     setMenuAberto(false);
-    setLoading(true);
-    await carregarEmpresas();
-    mostrarToast('Dados sincronizados com o banco!', 'sucesso');
+    setSincronizandoManual(true);
+    try {
+      await carregarEmpresas();
+      mostrarToast('Dados sincronizados com o banco!', 'sucesso');
+    } finally {
+      setSincronizandoManual(false);
+    }
   };
 
   const empresasFiltradas = empresas.filter((e) => {
@@ -1612,7 +1659,7 @@ export function SuperAdminDashboard() {
 
   return (
     <div className="min-h-dvh w-full bg-slate-100/70 text-slate-900 font-sans pb-safe-24 relative overflow-x-hidden selection:bg-slate-900 selection:text-white">
-      {loading && <SincronizandoPraia5D />}
+      {(sincronizandoManual || (loading && empresas.length === 0)) && <SincronizandoPraia5D />}
       {/* TOAST FLUTUANTE */}
       {toast && (
         <div className="fixed top-safe-5 left-1/2 -translate-x-1/2 z-100 pointer-events-none animate-in slide-in-from-top-4 fade-in duration-300 px-4 w-full max-w-md">
@@ -1736,67 +1783,7 @@ export function SuperAdminDashboard() {
                 </div>
               </div>
 
-              {/* GRUPO 2: ATALHOS RÁPIDOS DE CLIENTES */}
-              <div>
-                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-2 mb-2">
-                  Filtros Rápidos
-                </p>
-                <div className="bg-slate-100/75 border border-slate-200/60 rounded-3xl p-1.5 space-y-0.5">
-                  <ItemMenuMaster
-                    icone={<LucideIcons.CheckCircle2 size={18} strokeWidth={1.8} className="text-emerald-600" />}
-                    titulo="Clientes Ativos"
-                    subtitulo="Assinaturas em dia"
-                    ativo={abaAtiva === 'estabelecimentos' && filtroStatus === 'ativas'}
-                    onClick={() => aplicarFiltroMenu('ativas')}
-                    badge={
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100/80 text-[11px] font-medium text-emerald-800">
-                        {ativasEmDia}
-                      </span>
-                    }
-                  />
-
-                  <ItemMenuMaster
-                    icone={<LucideIcons.Clock size={18} strokeWidth={1.8} className="text-amber-600" />}
-                    titulo="Clientes em Teste Grátis"
-                    subtitulo="Período de degustação"
-                    ativo={abaAtiva === 'estabelecimentos' && filtroStatus === 'degustacao'}
-                    onClick={() => aplicarFiltroMenu('degustacao')}
-                    badge={
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100/80 text-[11px] font-medium text-amber-800">
-                        {emDegustacao}
-                      </span>
-                    }
-                  />
-
-                  <ItemMenuMaster
-                    icone={<LucideIcons.AlertTriangle size={18} strokeWidth={1.8} className="text-orange-600" />}
-                    titulo="Pagamento Pendente"
-                    subtitulo="Aguardando confirmação"
-                    ativo={abaAtiva === 'estabelecimentos' && filtroStatus === 'pendentes'}
-                    onClick={() => aplicarFiltroMenu('pendentes')}
-                    badge={
-                      <span className="px-2 py-0.5 rounded-full bg-orange-100/80 text-[11px] font-medium text-orange-800">
-                        {aguardandoPlano}
-                      </span>
-                    }
-                  />
-
-                  <ItemMenuMaster
-                    icone={<LucideIcons.Lock size={18} strokeWidth={1.8} className="text-slate-500" />}
-                    titulo="Estabelecimentos Suspensos"
-                    subtitulo="Acesso temporariamente bloqueado"
-                    ativo={abaAtiva === 'estabelecimentos' && filtroStatus === 'bloqueadas'}
-                    onClick={() => aplicarFiltroMenu('bloqueadas')}
-                    badge={
-                      <span className="px-2 py-0.5 rounded-full bg-slate-200/80 text-[11px] font-medium text-slate-700">
-                        {empresas.filter((e) => e.status_assinatura === 'bloqueada' || e.status_assinatura === 'inadimplente').length}
-                      </span>
-                    }
-                  />
-                </div>
-              </div>
-
-              {/* GRUPO 3: AÇÕES & FERRAMENTAS */}
+              {/* GRUPO 2: AÇÕES & FERRAMENTAS */}
               <div>
                 <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider px-2 mb-2">
                   Ações & Ferramentas
@@ -1858,21 +1845,21 @@ export function SuperAdminDashboard() {
       )}
 
       {/* HEADER SUPER ADMIN COMMAND CENTER */}
-      <header className="bg-white/90 backdrop-blur-xl border-b border-slate-200/80 sticky top-0 pt-safe z-40 shadow-xs">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
+      <header className="bg-white/90 backdrop-blur-xl border-b border-slate-200/80 sticky top-0 pt-safe z-40 shadow-2xs">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
           {/* Lado Esquerdo: Botão Menu + Identidade Command Center */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMenuAberto(true)}
-              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200 shadow-2xs hover:shadow-xs hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center justify-center cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200 shadow-2xs active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer shrink-0"
               title="Abrir Menu do Sistema (Ctrl + K)"
               aria-label="Abrir menu de navegação"
             >
               <LucideIcons.Menu size={16} strokeWidth={2} />
             </button>
 
-            <div className="w-8 h-8 bg-slate-900 text-white rounded-lg hidden sm:flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-8 h-8 bg-slate-900 text-white rounded-lg hidden sm:flex items-center justify-center shadow-2xs shrink-0">
               <LucideIcons.ShieldCheck size={16} strokeWidth={2.2} />
             </div>
 
@@ -1881,62 +1868,69 @@ export function SuperAdminDashboard() {
                 Command Center
               </h1>
               <p className="text-[10px] sm:text-[11px] text-slate-400 flex items-center gap-1.5 truncate">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                 <span className="truncate">{configSaaS.nomeSistema} · Super Admin</span>
               </p>
             </div>
           </div>
 
-          {/* Centro: Indicador Sutil do Módulo Ativo (Não polui a tela, visual limpo) */}
-          <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100/80 border border-slate-200/60 text-xs text-slate-600 font-medium shadow-2xs">
-            {abaAtiva === 'estabelecimentos' && (
-              <>
-                <LucideIcons.Building2 size={13} className="text-slate-700" />
-                <span>Estabelecimentos</span>
-                <span className="text-slate-300">·</span>
-                <span className="text-[11px] text-slate-500 font-normal">{totalEmpresas} clientes</span>
-              </>
-            )}
-            {abaAtiva === 'financeiro' && (
-              <>
-                <LucideIcons.Wallet size={13} className="text-emerald-600" />
-                <span>Financeiro T-System</span>
-                <span className="text-slate-300">·</span>
-                <span className="text-[11px] text-slate-500 font-normal">MRR R$ {formatarMoedaBR(mrrEstimado)}</span>
-              </>
-            )}
-            {abaAtiva === 'planos' && (
-              <>
-                <LucideIcons.Crown size={13} className="text-amber-600" />
-                <span>Planos & Promoções</span>
-              </>
-            )}
-            {abaAtiva === 'mercadopago_cms' && (
-              <>
-                <LucideIcons.CreditCard size={13} className="text-sky-600" />
-                <span>Mercado Pago & Textos</span>
-              </>
-            )}
-          </div>
+          {/* Centro (Desktop): Navegação direta em 1 clique */}
+          <nav
+            aria-label="Seções do Super Admin"
+            className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70"
+          >
+            {ABAS_MASTER.map((aba) => {
+              const Icone = aba.icone;
+              const ativo = abaAtiva === aba.id;
+              return (
+                <button
+                  key={aba.id}
+                  type="button"
+                  onClick={() => navegarParaSecao(aba.id)}
+                  className={`h-7 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                    ativo
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Icone size={13} className={ativo ? 'text-slate-900' : 'text-slate-400'} />
+                  <span>{aba.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-          {/* Lado Direito: Ações Rápidas Alinhadas (Totalmente responsivo, sem quebra em mobile) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Botão Clonar Cardápio - Formato Ícone Minimalista 3D */}
+          {/* Lado Direito: Ações Rápidas Alinhadas */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleAtualizarDadosMenu}
+              disabled={sincronizandoManual}
+              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 shadow-2xs active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-60"
+              title="Sincronizar dados"
+              aria-label="Sincronizar dados"
+            >
+              <LucideIcons.RefreshCw
+                size={14}
+                strokeWidth={2}
+                className={sincronizandoManual ? 'animate-spin' : ''}
+              />
+            </button>
+
             <button
               type="button"
               onClick={() => abrirModalClonarCardapio()}
-              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200 shadow-2xs hover:shadow-xs hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center justify-center cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 shadow-2xs active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer shrink-0"
               title="Clonar cardápio entre estabelecimentos"
               aria-label="Clonar cardápio"
             >
-              <LucideIcons.Copy size={15} strokeWidth={1.9} />
+              <LucideIcons.Copy size={14} strokeWidth={2} />
             </button>
 
-            {/* Botão Novo Cliente - Exposto no Header como solicitado, adaptável no mobile */}
             <button
               type="button"
               onClick={() => setModalNovoCliente(true)}
-              className="h-8 px-2.5 sm:px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-sm shadow-slate-900/20 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="h-8 px-2.5 sm:px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-2xs active:scale-95 transition-all duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               title="Cadastrar Novo Cliente"
             >
               <LucideIcons.Plus size={14} strokeWidth={2.2} />
@@ -1944,11 +1938,10 @@ export function SuperAdminDashboard() {
               <span className="sm:hidden">Novo</span>
             </button>
 
-            {/* Encerrar Sessão */}
             <button
               type="button"
               onClick={handleSair}
-              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 text-slate-400 hover:text-rose-600 border border-slate-200 shadow-2xs hover:shadow-xs hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-200 flex items-center justify-center cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-lg bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 shadow-2xs active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer shrink-0"
               title="Encerrar Sessão"
               aria-label="Encerrar sessão"
             >
@@ -1956,6 +1949,32 @@ export function SuperAdminDashboard() {
             </button>
           </div>
         </div>
+
+        {/* Barra Mobile de Abas (1 toque sem abrir gaveta) */}
+        <nav
+          aria-label="Seções do Super Admin Mobile"
+          className="flex md:hidden items-center gap-1 px-3 py-1.5 border-t border-slate-100 overflow-x-auto no-scrollbar"
+        >
+          {ABAS_MASTER.map((aba) => {
+            const Icone = aba.icone;
+            const ativo = abaAtiva === aba.id;
+            return (
+              <button
+                key={aba.id}
+                type="button"
+                onClick={() => navegarParaSecao(aba.id)}
+                className={`h-7 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  ativo
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'bg-slate-100/80 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Icone size={12} />
+                <span>{aba.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-5 sm:mt-6 relative z-10">
@@ -1967,62 +1986,50 @@ export function SuperAdminDashboard() {
             {!empresaSelecionada ? (
               <div className="animate-in fade-in duration-300">
 
-                {/* CARDS DE MÉTRICAS FINANCEIRAS E OPERACIONAIS (RESPONSIVOS & LIMPOS) */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 mb-5 sm:mb-6">
-                  {/* Card 1: Receita MRR */}
-                  <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs text-slate-400 font-medium truncate">Receita MRR</span>
-                      <div className="w-7 h-7 bg-fuchsia-50 text-fuchsia-700 rounded-xl flex items-center justify-center shrink-0">
-                        <LucideIcons.DollarSign size={15} strokeWidth={2.3} />
-                      </div>
+                {/* CARDS DE MÉTRICAS FINANCEIRAS E OPERACIONAIS (MINIMALISTA E RESPONSIVO) */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5 mb-5">
+                  <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs text-slate-500 font-medium truncate">Receita MRR</span>
+                      <LucideIcons.DollarSign size={15} strokeWidth={2} className="text-emerald-600 shrink-0" />
                     </div>
-                    <h3 className="text-base sm:text-lg font-medium text-slate-900 tracking-tight tabular-nums truncate">
+                    <h3 className="text-base sm:text-xl font-semibold text-slate-900 tracking-tight tabular-nums truncate">
                       R$ {mrrEstimado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </h3>
-                    <span className="text-[10px] text-slate-400 mt-1 font-normal truncate">mensalidade recorrente</span>
+                    <span className="text-[11px] text-slate-400 mt-1 truncate">mensalidade recorrente</span>
                   </div>
 
-                  {/* Card 2: Estabelecimentos */}
-                  <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs text-slate-400 font-medium truncate">Empresas</span>
-                      <div className="w-7 h-7 bg-slate-100 text-slate-700 rounded-xl flex items-center justify-center shrink-0">
-                        <LucideIcons.Building2 size={15} strokeWidth={2} />
-                      </div>
+                  <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs text-slate-500 font-medium truncate">Empresas</span>
+                      <LucideIcons.Building2 size={15} strokeWidth={2} className="text-slate-400 shrink-0" />
                     </div>
-                    <h3 className="text-base sm:text-lg font-medium text-slate-900 tracking-tight truncate">
+                    <h3 className="text-base sm:text-xl font-semibold text-slate-900 tracking-tight truncate">
                       {totalEmpresas} {totalEmpresas === 1 ? 'Cliente' : 'Clientes'}
                     </h3>
-                    <span className="text-[10px] text-slate-400 mt-1 font-normal truncate">cadastrados no SaaS</span>
+                    <span className="text-[11px] text-slate-400 mt-1 truncate">cadastrados no SaaS</span>
                   </div>
 
-                  {/* Card 3: Assinaturas Pagas */}
-                  <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs text-slate-400 font-medium truncate">Assinaturas</span>
-                      <div className="w-7 h-7 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center shrink-0">
-                        <LucideIcons.CheckCircle2 size={15} strokeWidth={2.2} />
-                      </div>
+                  <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs text-slate-500 font-medium truncate">Assinaturas</span>
+                      <LucideIcons.CheckCircle2 size={15} strokeWidth={2} className="text-emerald-600 shrink-0" />
                     </div>
-                    <h3 className="text-base sm:text-lg font-medium text-emerald-600 tracking-tight truncate">
+                    <h3 className="text-base sm:text-xl font-semibold text-emerald-700 tracking-tight truncate">
                       {ativasEmDia} {ativasEmDia === 1 ? 'Ativa' : 'Ativas'}
                     </h3>
-                    <span className="text-[10px] text-emerald-600/80 mt-1 font-normal truncate">em dia e operando</span>
+                    <span className="text-[11px] text-slate-400 mt-1 truncate">em dia e operando</span>
                   </div>
 
-                  {/* Card 4: Trial / Pendentes */}
-                  <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs text-slate-400 font-medium truncate">Trial / Pend.</span>
-                      <div className="w-7 h-7 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center shrink-0">
-                        <LucideIcons.Sparkles size={15} strokeWidth={2} />
-                      </div>
+                  <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs text-slate-500 font-medium truncate">Trial / Pend.</span>
+                      <LucideIcons.Clock size={15} strokeWidth={2} className="text-amber-600 shrink-0" />
                     </div>
-                    <h3 className="text-base sm:text-lg font-medium text-amber-600 tracking-tight truncate">
+                    <h3 className="text-base sm:text-xl font-semibold text-amber-700 tracking-tight truncate">
                       {emDegustacao} Trial · {aguardandoPlano} Pend.
                     </h3>
-                    <span className="text-[10px] text-amber-600/80 mt-1 font-normal truncate">requerem atenção</span>
+                    <span className="text-[11px] text-slate-400 mt-1 truncate">requerem atenção</span>
                   </div>
                 </div>
 
@@ -2068,7 +2075,7 @@ export function SuperAdminDashboard() {
                   </div>
                 </div>
 
-                {/* GRID DE ESTABELECIMENTOS — MINIMALISTA, SOFISTICADO E COM EFEITO 3D */}
+                {/* GRID DE ESTABELECIMENTOS — MINIMALISTA, ESPAÇOSO E RESPONSIVO */}
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
                   {empresasFiltradas.map((emp) => {
                     const isBloqueada =
@@ -2090,34 +2097,42 @@ export function SuperAdminDashboard() {
                             abrirModalEdicao(emp);
                           }
                         }}
-                        className="group relative bg-linear-to-b from-white to-slate-50/40 px-4 py-3.5 rounded-3xl border border-slate-200/85 shadow-xs hover:shadow-lg hover:border-slate-300/90 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition-all duration-200 flex flex-col justify-between gap-3 cursor-pointer select-none"
+                        className="group relative bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs hover:border-slate-300 hover:shadow-sm transition-all duration-200 flex flex-col justify-between gap-3.5 cursor-pointer select-none"
                       >
-                        {/* Cabeçalho Minimalista: Emoji + Nome + Status */}
-                        <div className="flex items-center justify-between gap-2.5">
+                        {/* Cabeçalho Minimalista: Ícone + Nome/Licença + Status */}
+                        <div className="flex items-start justify-between gap-2.5">
                           <div className="flex items-center gap-3 min-w-0">
                             <div
-                              className={`w-10 h-10 rounded-2xl border flex items-center justify-center text-lg shrink-0 shadow-2xs group-hover:scale-105 transition-transform duration-200 ${
+                              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
                                 temSuperAdmin
-                                  ? 'bg-linear-to-b from-fuchsia-50 to-white border-fuchsia-200/80'
-                                  : 'bg-linear-to-b from-white to-slate-100/80 border-slate-200/80'
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : isBloqueada
+                                    ? 'bg-rose-50 text-rose-600 border-rose-200/80'
+                                    : isDegustacao
+                                      ? 'bg-amber-50 text-amber-600 border-amber-200/80'
+                                      : 'bg-slate-50 text-slate-600 border-slate-200/80'
                               }`}
                             >
-                              <span role="img" aria-label="Estabelecimento">
-                                {temSuperAdmin ? '👑' : isBloqueada ? '🔒' : isDegustacao ? '✨' : '🏖️'}
-                              </span>
+                              {temSuperAdmin ? (
+                                <LucideIcons.ShieldCheck size={18} strokeWidth={2} />
+                              ) : isBloqueada ? (
+                                <LucideIcons.Lock size={17} strokeWidth={2} />
+                              ) : isDegustacao ? (
+                                <LucideIcons.Sparkles size={17} strokeWidth={2} />
+                              ) : (
+                                <LucideIcons.Umbrella size={17} strokeWidth={2} />
+                              )}
                             </div>
 
                             <div className="min-w-0">
-                              <h3 className="text-sm font-medium text-slate-900 group-hover:text-fuchsia-950 tracking-tight truncate transition-colors">
+                              <h3 className="text-sm font-medium text-slate-900 tracking-tight truncate">
                                 {emp.nome_fantasia}
                               </h3>
-                              <p className="text-[11px] text-slate-400 truncate mt-0.5 flex items-center gap-1">
+                              <p className="text-xs text-slate-400 truncate mt-0.5">
                                 {temSuperAdmin ? (
-                                  <span className="text-fuchsia-700 font-medium">
-                                    Workspace Oficial · Super Admin
-                                  </span>
+                                  <span className="text-emerald-700 font-medium">Workspace Oficial</span>
                                 ) : (
-                                  <span>{emp.nome_exibicao || 'Toque para ver dados e licença'}</span>
+                                  <span>{formatarResumoLicencaCard(emp)}</span>
                                 )}
                               </p>
                             </div>
@@ -2125,19 +2140,28 @@ export function SuperAdminDashboard() {
 
                           <div className="flex flex-col items-end gap-1 shrink-0">
                             <span
-                              className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shadow-2xs ${
+                              className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
                                 isBloqueada
-                                  ? 'bg-rose-50/90 text-rose-700 border-rose-200/70'
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200/70'
                                   : isPendente
-                                    ? 'bg-slate-100/90 text-slate-600 border-slate-200/80'
+                                    ? 'bg-slate-100 text-slate-600 border-slate-200/80'
                                     : isDegustacao
-                                      ? 'bg-amber-50/90 text-amber-700 border-amber-200/70'
-                                      : 'bg-emerald-50/90 text-emerald-700 border-emerald-200/70'
+                                      ? 'bg-amber-50 text-amber-700 border-amber-200/70'
+                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
                               }`}
                             >
-                              <span role="img" aria-hidden="true" className="text-[10px] leading-none">
-                                {isBloqueada ? '🔴' : isPendente ? '⏳' : isDegustacao ? '🎁' : '🟢'}
-                              </span>
+                              <span
+                                aria-hidden="true"
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  isBloqueada
+                                    ? 'bg-rose-500'
+                                    : isPendente
+                                      ? 'bg-slate-400'
+                                      : isDegustacao
+                                        ? 'bg-amber-500'
+                                        : 'bg-emerald-500'
+                                }`}
+                              />
                               <span>
                                 {isBloqueada
                                   ? 'Suspenso'
@@ -2150,86 +2174,77 @@ export function SuperAdminDashboard() {
                             </span>
 
                             {emp.cancelar_assinatura_ao_vencer && (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200/80 text-amber-800 text-[10px] font-semibold whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200/80 text-amber-800 text-[10px] font-medium whitespace-nowrap">
                                 Cancelamento agendado
                               </span>
                             )}
                           </div>
                         </div>
 
-                        {/* Rodapé Minimalista: Indicador de Detalhes + Quick Actions 3D Compactas */}
-                        <div className="pt-2.5 border-t border-slate-100/90 flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 group-hover:text-slate-700 transition-colors truncate">
-                            <LucideIcons.SlidersHorizontal size={12} strokeWidth={1.9} />
-                            <span>Detalhes e licença</span>
-                            <LucideIcons.ChevronRight
-                              size={12}
-                              strokeWidth={2}
-                              className="opacity-60 group-hover:translate-x-0.5 transition-transform"
-                            />
-                          </span>
-
-                          <div
-                            className="flex items-center gap-1"
-                            onClick={(e) => e.stopPropagation()}
+                        {/* Rodapé Minimalista: Equipe à esquerda + Ações espaçadas à direita */}
+                        <div
+                          className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => abrirEmpresa(emp)}
+                            className="h-8 px-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200/80 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95"
+                            title="Equipe / Assumir identidade"
                           >
+                            <LucideIcons.Users size={13} strokeWidth={2} />
+                            <span>Equipe</span>
+                            {qtdUsuarios > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200/70 text-[10px] tabular-nums text-slate-500">
+                                {qtdUsuarios}
+                              </span>
+                            )}
+                          </button>
+
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => abrirModalEdicao(emp)}
-                              className="h-7 px-2.5 rounded-xl bg-linear-to-b from-white to-slate-50 hover:from-slate-900 hover:to-slate-800 text-slate-600 hover:text-white border border-slate-200/90 hover:border-slate-900 shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-150 flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                              className="h-8 px-2.5 rounded-xl bg-white hover:bg-slate-900 text-slate-700 hover:text-white border border-slate-200/90 hover:border-slate-900 shadow-2xs active:scale-95 transition-all inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer"
                               title="Editar dados e licença"
                             >
-                              <LucideIcons.PencilLine size={12} strokeWidth={2} />
+                              <LucideIcons.PencilLine size={13} strokeWidth={2} />
                               <span>Editar</span>
                             </button>
 
                             <button
                               type="button"
-                              onClick={() => abrirEmpresa(emp)}
-                              className="h-7 px-2 rounded-xl bg-linear-to-b from-white to-slate-50 hover:from-white hover:to-white text-slate-500 hover:text-slate-900 border border-slate-200/90 hover:border-slate-300 shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-150 flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
-                              title="Equipe / Assumir identidade"
-                            >
-                              <LucideIcons.Users size={12} strokeWidth={2} />
-                              {qtdUsuarios > 0 && (
-                                <span className="text-[10px] tabular-nums text-slate-400">
-                                  {qtdUsuarios}
-                                </span>
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
                               onClick={() => abrirModalClonarCardapio(emp)}
-                              className="w-7 h-7 rounded-xl bg-linear-to-b from-white to-slate-50 hover:from-white hover:to-white text-slate-500 hover:text-fuchsia-700 border border-slate-200/90 hover:border-fuchsia-200 shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer"
+                              className="w-8 h-8 rounded-xl bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-900 border border-slate-200/90 hover:border-slate-300 shadow-2xs active:scale-95 transition-all flex items-center justify-center cursor-pointer"
                               title="Clonar cardápio para este estabelecimento"
                             >
-                              <LucideIcons.Copy size={12} strokeWidth={2} />
+                              <LucideIcons.Copy size={13} strokeWidth={2} />
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleToggleBloqueio(emp)}
-                              className={`w-7 h-7 rounded-xl bg-linear-to-b from-white to-slate-50 border border-slate-200/90 shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer ${
+                              className={`w-8 h-8 rounded-xl bg-white border border-slate-200/90 shadow-2xs active:scale-95 transition-all flex items-center justify-center cursor-pointer ${
                                 isBloqueada
-                                  ? 'text-emerald-600 hover:text-emerald-700 hover:border-emerald-200'
-                                  : 'text-slate-500 hover:text-amber-600 hover:border-amber-200'
+                                  ? 'text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200'
+                                  : 'text-slate-500 hover:text-amber-600 hover:bg-amber-50 hover:border-amber-200'
                               }`}
                               title={isBloqueada ? 'Liberar acesso' : 'Suspender acesso'}
                             >
                               {isBloqueada ? (
-                                <LucideIcons.Unlock size={12} strokeWidth={2} />
+                                <LucideIcons.Unlock size={13} strokeWidth={2} />
                               ) : (
-                                <LucideIcons.Lock size={12} strokeWidth={2} />
+                                <LucideIcons.Lock size={13} strokeWidth={2} />
                               )}
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleExcluirEmpresa(emp)}
-                              className={`w-7 h-7 rounded-xl bg-linear-to-b from-white to-slate-50 border border-slate-200/90 shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer ${
+                              className={`w-8 h-8 rounded-xl bg-white border border-slate-200/90 shadow-2xs active:scale-95 transition-all flex items-center justify-center cursor-pointer ${
                                 temSuperAdmin
                                   ? 'text-slate-300 hover:text-slate-400'
-                                  : 'text-slate-400 hover:text-rose-600 hover:border-rose-200'
+                                  : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200'
                               }`}
                               title={
                                 temSuperAdmin
@@ -2238,9 +2253,9 @@ export function SuperAdminDashboard() {
                               }
                             >
                               {temSuperAdmin ? (
-                                <LucideIcons.ShieldCheck size={12} strokeWidth={2} />
+                                <LucideIcons.ShieldCheck size={13} strokeWidth={2} />
                               ) : (
-                                <LucideIcons.Trash2 size={12} strokeWidth={2} />
+                                <LucideIcons.Trash2 size={13} strokeWidth={2} />
                               )}
                             </button>
                           </div>
@@ -2268,7 +2283,7 @@ export function SuperAdminDashboard() {
                       {empresaSelecionada.nome_fantasia}
                     </h2>
                     <p className="text-xs text-slate-400 flex items-center gap-1.5">
-                      <LucideIcons.Users size={13} className="text-fuchsia-700" />
+                      <LucideIcons.Users size={13} className="text-slate-600" />
                       <span>Equipe vinculada e acesso rápido (Impersonation)</span>
                     </p>
                   </div>
@@ -2284,9 +2299,7 @@ export function SuperAdminDashboard() {
                 </div>
 
                 {loadingUsuarios ? (
-                  <div className="flex justify-center py-16">
-                    <div className="w-10 h-10 border-4 border-slate-200 border-t-fuchsia-800 rounded-full animate-spin" />
-                  </div>
+                  <SincronizandoPraia5D modo="bloco" />
                 ) : usuariosDaEmpresa.length === 0 ? (
                   <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center shadow-xs">
                     <div className="w-11 h-11 rounded-2xl bg-slate-50 border border-slate-200/80 text-slate-400 flex items-center justify-center mx-auto mb-3">
@@ -2335,7 +2348,7 @@ export function SuperAdminDashboard() {
                               u.cargo === 'super_admin'
                                 ? 'bg-indigo-50 text-indigo-800 border-indigo-200/80'
                                 : u.cargo === 'admin'
-                                  ? 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200/80'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
                                   : 'bg-slate-100 text-slate-700 border-slate-200/80'
                             }`}
                           >
@@ -2367,7 +2380,7 @@ export function SuperAdminDashboard() {
                             <button
                               type="button"
                               onClick={() => entrarComoUsuario(u)}
-                              className="h-7 px-2.5 rounded-xl bg-slate-900 hover:bg-fuchsia-800 text-white text-[11px] font-medium shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
+                              className="h-7 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium shadow-2xs hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
                               title="Assumir identidade deste usuário"
                             >
                               <LucideIcons.KeyRound size={12} strokeWidth={2} />
@@ -2410,8 +2423,8 @@ export function SuperAdminDashboard() {
             {/* Cabeçalho da Aba de Planos */}
             <div className="bg-white p-6 rounded-4xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fuchsia-800 mb-1">
-                  <LucideIcons.Crown size={14} />
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1">
+                  <LucideIcons.Crown size={14} className="text-amber-600" />
                   Motor Comercial de Planos
                 </span>
                 <h2 className="text-lg sm:text-xl font-medium text-slate-900 tracking-tight">
@@ -2447,7 +2460,7 @@ export function SuperAdminDashboard() {
                 <button
                   type="submit"
                   disabled={salvandoConfig}
-                  className="flex-1 sm:flex-initial h-11 px-5 rounded-2xl bg-slate-900 hover:bg-fuchsia-800 text-white text-xs font-medium shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="flex-1 sm:flex-initial h-11 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {salvandoConfig ? (
                     <LucideIcons.Loader2 size={16} className="animate-spin" />
@@ -2464,7 +2477,7 @@ export function SuperAdminDashboard() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <h3 className="text-sm font-medium text-slate-900 tracking-tight flex items-center gap-2">
-                    <LucideIcons.Sparkles size={17} className="text-fuchsia-800" />
+                    <LucideIcons.Sparkles size={17} className="text-amber-600" />
                     <span>Campanha / Banner de Promoção no Topo</span>
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">
@@ -2610,7 +2623,7 @@ export function SuperAdminDashboard() {
                           onChange={(e) =>
                             atualizarCicloGlobal(ciclo.id, 'valorTotalCiclo', Number(e.target.value))
                           }
-                          className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3 text-sm font-medium text-fuchsia-900 tabular-nums focus:bg-white focus:border-slate-900 outline-none"
+                          className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3 text-sm font-medium text-slate-900 tabular-nums focus:bg-white focus:border-slate-900 outline-none"
                         />
                       </div>
 
@@ -2747,6 +2760,69 @@ export function SuperAdminDashboard() {
                 </button>
               </div>
             </div>
+
+            {/* PREÇOS DOS MÓDULOS ADICIONAIS (CONTRATAÇÃO AUTÔNOMA) */}
+            <div className="bg-white p-6 rounded-4xl border border-slate-200/80 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-medium text-slate-900 tracking-tight flex items-center gap-2">
+                    <LucideIcons.Layers size={17} className="text-emerald-600" />
+                    <span>Preços Mensais dos Módulos Adicionais (Contratação Autônoma)</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Valores cobrados automaticamente via PIX ou Cartão na vitrine de upgrades dos estabelecimentos.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                    Módulo Financeiro (R$/mês)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={configSaaS.precosModulos.financeiro}
+                    onChange={(e) => {
+                      const val = Number.parseFloat(e.target.value);
+                      setConfigSaaS((prev) => ({
+                        ...prev,
+                        precosModulos: {
+                          ...prev.precosModulos,
+                          financeiro: Number.isFinite(val) && val >= 0 ? val : 0
+                        }
+                      }));
+                    }}
+                    className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-slate-900 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                    Módulo QR Codes das Mesas (R$/mês)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={configSaaS.precosModulos.qrcodes}
+                    onChange={(e) => {
+                      const val = Number.parseFloat(e.target.value);
+                      setConfigSaaS((prev) => ({
+                        ...prev,
+                        precosModulos: {
+                          ...prev.precosModulos,
+                          qrcodes: Number.isFinite(val) && val >= 0 ? val : 0
+                        }
+                      }));
+                    }}
+                    className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-slate-900 outline-none"
+                  />
+                </div>
+              </div>
+            </div>
           </form>
         )}
 
@@ -2772,7 +2848,7 @@ export function SuperAdminDashboard() {
               <button
                 type="submit"
                 disabled={salvandoConfig}
-                className="w-full sm:w-auto h-11 px-5 rounded-2xl bg-slate-900 hover:bg-fuchsia-800 text-white text-xs font-medium shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-full sm:w-auto h-11 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {salvandoConfig ? (
                   <LucideIcons.Loader2 size={16} className="animate-spin" />
@@ -2787,7 +2863,7 @@ export function SuperAdminDashboard() {
             <div className="bg-white p-6 rounded-4xl border border-slate-200/80 shadow-xs space-y-5">
               <div className="border-b border-slate-100 pb-4">
                 <h3 className="text-sm font-medium text-slate-900 tracking-tight flex items-center gap-2">
-                  <LucideIcons.CreditCard size={18} className="text-fuchsia-800" />
+                  <LucideIcons.CreditCard size={18} className="text-slate-700" />
                   <span>1. Checkout Pro Automático do Mercado Pago (PIX e Cartão)</span>
                 </h3>
                 <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">
@@ -2796,7 +2872,7 @@ export function SuperAdminDashboard() {
                     href="https://www.mercadopago.com.br/developers/panel/app"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-fuchsia-800 underline font-medium"
+                    className="text-slate-900 underline font-medium"
                   >
                     Mercado Pago Developers → Suas aplicações → Credenciais
                   </a>
@@ -2939,7 +3015,7 @@ export function SuperAdminDashboard() {
             {/* SEÇÃO 2: TEXTOS DO SISTEMA E WHATSAPP COMERCIAL */}
             <div className="bg-white p-6 rounded-4xl border border-slate-200/80 shadow-xs space-y-4">
               <h3 className="text-sm font-medium text-slate-900 tracking-tight flex items-center gap-2 border-b border-slate-100 pb-3">
-                <LucideIcons.Type size={18} className="text-fuchsia-800" />
+                <LucideIcons.Type size={18} className="text-slate-700" />
                 <span>2. Personalização de Textos & WhatsApp de Atendimento</span>
               </h3>
 
@@ -3111,7 +3187,7 @@ export function SuperAdminDashboard() {
               <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs text-slate-400 font-medium truncate">Ticket Médio / Cliente</span>
-                  <div className="w-8 h-8 bg-fuchsia-50 text-fuchsia-700 rounded-xl flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 bg-slate-100 text-slate-700 rounded-xl flex items-center justify-center shrink-0">
                     <LucideIcons.PiggyBank size={16} strokeWidth={2.3} />
                   </div>
                 </div>
@@ -3361,7 +3437,7 @@ export function SuperAdminDashboard() {
             <div className="flex justify-between items-start mb-5 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-medium text-slate-900 tracking-tight flex items-center gap-2">
-                  <LucideIcons.UserCog size={18} className="text-fuchsia-800" />
+                  <LucideIcons.UserCog size={18} className="text-slate-700" />
                   <span>Editar Conta do Usuário</span>
                 </h3>
                 <p className="text-xs text-slate-500 font-medium">
@@ -3469,7 +3545,7 @@ export function SuperAdminDashboard() {
             <div className="flex justify-between items-start mb-5 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-medium text-slate-900 tracking-tight flex items-center gap-2">
-                  <LucideIcons.UserPlus size={18} className="text-fuchsia-800" />
+                  <LucideIcons.UserPlus size={18} className="text-slate-700" />
                   <span>Cadastrar Novo Usuário</span>
                 </h3>
                 <p className="text-xs text-slate-500 font-medium">
@@ -4150,7 +4226,7 @@ export function SuperAdminDashboard() {
             <div className="flex justify-between items-start mb-5 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-medium text-slate-900 tracking-tight flex items-center gap-2">
-                  <LucideIcons.Rocket size={18} className="text-fuchsia-800" />
+                  <LucideIcons.Rocket size={18} className="text-slate-700" />
                   <span>Criar Novo Estabelecimento</span>
                 </h3>
                 <p className="text-xs text-slate-500 font-medium">
@@ -4248,7 +4324,7 @@ export function SuperAdminDashboard() {
               <button
                 type="submit"
                 disabled={loadingCriacao}
-                className="w-full h-12 mt-4 bg-slate-900 hover:bg-fuchsia-800 text-white rounded-2xl text-xs font-medium transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                className="w-full h-12 mt-4 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl text-xs font-medium transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 shadow-md cursor-pointer"
               >
                 {loadingCriacao ? (
                   <LucideIcons.Loader2 size={18} className="animate-spin" />
@@ -4273,7 +4349,7 @@ export function SuperAdminDashboard() {
             <div className="flex justify-between items-start gap-3 mb-5">
               <div>
                 <h3 className="text-base font-medium text-slate-900 tracking-tight flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-fuchsia-50 text-fuchsia-800 flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
                     <LucideIcons.Copy size={16} strokeWidth={2.2} />
                   </div>
                   <span>Clonador Inteligente de Cardápio</span>
@@ -4296,7 +4372,7 @@ export function SuperAdminDashboard() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-3xl border border-slate-200/80">
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5 pl-1">
-                    <LucideIcons.UploadCloud size={14} className="text-fuchsia-800" />
+                    <LucideIcons.UploadCloud size={14} className="text-slate-700" />
                     <span>Copiar de (Origem)</span>
                   </label>
                   <select
@@ -4349,7 +4425,7 @@ export function SuperAdminDashboard() {
               <div className="bg-white rounded-3xl border border-slate-200/80 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
-                    <LucideIcons.Layers size={14} className="text-fuchsia-800" />
+                    <LucideIcons.Layers size={14} className="text-slate-700" />
                     <span>Conteúdo do Cardápio de Origem</span>
                   </span>
                   {carregandoOrigemClone ? (
@@ -4362,7 +4438,7 @@ export function SuperAdminDashboard() {
                       <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
                         {categoriasOrigemClone.length} categorias
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-fuchsia-50 text-fuchsia-800">
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800">
                         {produtosOrigemClone.length} produtos
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
@@ -4395,7 +4471,7 @@ export function SuperAdminDashboard() {
                             setCategoriasSelecionadasClone(nomes);
                           }
                         }}
-                        className="text-fuchsia-800 hover:underline font-medium cursor-pointer"
+                        className="text-slate-700 hover:underline font-medium cursor-pointer"
                       >
                         {categoriasSelecionadasClone.length === categoriasOrigemClone.length
                           ? 'Desmarcar todas'
@@ -4527,7 +4603,7 @@ export function SuperAdminDashboard() {
                   !empresaDestinoCloneId ||
                   categoriasSelecionadasClone.length === 0
                 }
-                className="w-full h-12 mt-2 bg-slate-900 hover:bg-fuchsia-800 text-white rounded-2xl text-xs font-medium transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                className="w-full h-12 mt-2 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl text-xs font-medium transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 shadow-md cursor-pointer"
               >
                 {executandoClone ? (
                   <>

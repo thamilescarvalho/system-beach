@@ -8,7 +8,7 @@ export interface DefinicaoModuloPermissao {
   descricao: string;
   grupo: 'Operação' | 'Gestão & Administração';
   rotaPrincipal: string;
-  icone: 'Umbrella' | 'UtensilsCrossed' | 'Wallet' | 'Package' | 'BarChart3' | 'Users' | 'Settings';
+  icone: 'Umbrella' | 'UtensilsCrossed' | 'Wallet' | 'Package' | 'BarChart3' | 'QrCode' | 'Users' | 'Settings';
   /** true quando o módulo é comercializado à parte (add-on); false quando já vem incluso no plano base. */
   cobradoAParte: boolean;
   /** Destaques objetivos exibidos na vitrine de Assinatura e no painel de módulos. */
@@ -74,6 +74,22 @@ export const CATALOGO_PERMISSOES: readonly DefinicaoModuloPermissao[] = [
       'Notas de compra integradas ao estoque',
       'Gestão de vales, comissões e saídas operacionais',
       'BI executivo com lucro líquido e métricas por período'
+    ]
+  },
+  {
+    id: 'qrcodes',
+    titulo: 'QR Codes das Mesas',
+    tituloCurto: 'QR Mesas',
+    descricao: 'Autoatendimento na mesa com cardápio digital, fotos e envio direto para Bar e Cozinha',
+    grupo: 'Operação',
+    rotaPrincipal: '/admin/qrcodes',
+    icone: 'QrCode',
+    cobradoAParte: true,
+    beneficios: [
+      'Cardápio digital interativo por guarda-sol e mesa sem baixar aplicativo',
+      'Pedidos do cliente caem direto no Bar/Cozinha e na comanda da mesa',
+      'Plaquinhas prontas para impressão em alta definição e download PNG',
+      'Pausa instantânea por mesa e regeneração segura de QR Code'
     ]
   },
   {
@@ -156,8 +172,8 @@ export function calcularDataVencimentoModulo(
   return `${ano}-${mes}-${dia}`;
 }
 
-export function normalizarDataModuloYMD(valor?: string | null): string {
-  if (!valor) return '';
+export function normalizarDataModuloYMD(valor?: unknown): string {
+  if (typeof valor !== 'string' || !valor) return '';
   return valor.split('T')[0] || '';
 }
 
@@ -205,6 +221,7 @@ export const TODAS_PERMISSOES_TRUE: PermissoesUsuario = {
   caixa: true,
   estoque: true,
   financeiro: true,
+  qrcodes: true,
   equipe: true,
   configuracoes: true
 };
@@ -215,6 +232,7 @@ export const PERMISSOES_PADRAO_GARCOM: PermissoesUsuario = {
   caixa: true,
   estoque: false,
   financeiro: false,
+  qrcodes: false,
   equipe: false,
   configuracoes: false
 };
@@ -243,6 +261,7 @@ export const PRESETS_PERMISSOES: readonly PresetPermissao[] = [
       caixa: false,
       estoque: false,
       financeiro: false,
+      qrcodes: false,
       equipe: false,
       configuracoes: false
     }
@@ -257,6 +276,7 @@ export const PRESETS_PERMISSOES: readonly PresetPermissao[] = [
       caixa: true,
       estoque: true,
       financeiro: false,
+      qrcodes: false,
       equipe: false,
       configuracoes: false
     }
@@ -315,6 +335,7 @@ export function normalizarPermissoesUsuario(
     caixa: typeof usuario.permissoes.caixa === 'boolean' ? usuario.permissoes.caixa : base.caixa,
     estoque: typeof usuario.permissoes.estoque === 'boolean' ? usuario.permissoes.estoque : base.estoque,
     financeiro: typeof usuario.permissoes.financeiro === 'boolean' ? usuario.permissoes.financeiro : base.financeiro,
+    qrcodes: typeof usuario.permissoes.qrcodes === 'boolean' ? usuario.permissoes.qrcodes : base.qrcodes,
     equipe: typeof usuario.permissoes.equipe === 'boolean' ? usuario.permissoes.equipe : base.equipe,
     configuracoes: typeof usuario.permissoes.configuracoes === 'boolean' ? usuario.permissoes.configuracoes : base.configuracoes
   };
@@ -335,7 +356,7 @@ export function temAlgumaPermissaoGestao(
   if (!usuario) return false;
   if (usuario.cargo === 'super_admin') return true;
   const p = normalizarPermissoesUsuario(usuario);
-  return p.estoque || p.financeiro || p.equipe || p.configuracoes;
+  return p.estoque || p.financeiro || p.qrcodes || p.equipe || p.configuracoes;
 }
 
 export function obterPrimeiraRotaPermitida(
