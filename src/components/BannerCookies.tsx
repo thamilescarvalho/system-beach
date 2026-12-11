@@ -135,7 +135,7 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
                   <h2 className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight font-sans">
                     Privacidade & Cookies
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 text-[10px] font-semibold uppercase tracking-wider text-slate-600 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 text-2xs font-semibold uppercase tracking-wider text-slate-600 shrink-0">
                     LGPD
                   </span>
                 </div>
@@ -200,7 +200,7 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
                   <LucideIcons.ShieldCheck size={18} strokeWidth={2} />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 block">
+                  <span className="text-2xs font-bold uppercase tracking-widest text-emerald-700 block">
                     LGPD • Lei nº 13.709/2018
                   </span>
                   <h3
@@ -233,7 +233,7 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
                     navegação nas telas do sistema.
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 text-2xs font-bold uppercase tracking-wider shrink-0">
                   Sempre ativo
                 </span>
               </div>

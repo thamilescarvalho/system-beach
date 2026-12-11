@@ -12,6 +12,10 @@ import {
   obterUrlRedirecionamentoAuth,
   type ConfiguracaoGlobalSaaS,
 } from '../utils/configuracoesSaaS';
+import {
+  detectarPayloadSuspeito,
+  registrarAlertaSegurancaSaaS,
+} from '../utils/telemetriaSaaS';
 
 const STORAGE_SAVED_EMAIL = 'tsystem_saved_email';
 const STORAGE_REMEMBER_ME = 'tsystem_remember_me';
@@ -291,6 +295,17 @@ export function Login() {
     if (bloqueioSegundos > 0) return;
 
     const emailLimpo = email.trim().toLowerCase();
+    const payloadSuspeito = detectarPayloadSuspeito(email);
+    if (payloadSuspeito) {
+      registrarAlertaSegurancaSaaS({
+        tipo: 'payload_suspeito',
+        severidade: 'critica',
+        rota: '/login',
+        identificador: email,
+        detalhe: `${payloadSuspeito} no formulário de autenticação`
+      });
+    }
+
     if (!emailLimpo || !senha.trim()) {
       setErro('Preencha seu e-mail e senha para continuar.');
       return;
@@ -322,8 +337,22 @@ export function Login() {
           setBloqueioSegundos(TEMPO_BLOQUEIO_SEGUNDOS);
           setTentativasFalhas(0);
           setErro('Muitas tentativas incorretas. Aguarde 30 segundos por segurança.');
+          registrarAlertaSegurancaSaaS({
+            tipo: 'forca_bruta',
+            severidade: 'alta',
+            rota: '/login',
+            identificador: emailLimpo,
+            detalhe: `Bloqueio de segurança acionado após ${MAX_TENTATIVAS} tentativas falhas`
+          });
         } else {
           setErro('Credenciais inválidas. Verifique seu e-mail e senha.');
+          registrarAlertaSegurancaSaaS({
+            tipo: 'falha_login',
+            severidade: 'baixa',
+            rota: '/login',
+            identificador: emailLimpo,
+            detalhe: `Falha de autenticação (${novasTentativas}/${MAX_TENTATIVAS})`
+          });
         }
         setLoading(false);
       }

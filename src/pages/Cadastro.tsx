@@ -266,7 +266,7 @@ export function Cadastro() {
                           <span>Voltar</span>
                         </button>
 
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 shadow-2xs">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-2xs font-semibold text-emerald-700 shadow-2xs">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                           <span>Aguardando E-mail</span>
                         </span>
@@ -296,7 +296,7 @@ export function Cadastro() {
                             <LucideIcons.MailCheck size={27} strokeWidth={2.1} />
                           </div>
 
-                          <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-300/30 text-[10px] font-bold uppercase tracking-widest text-emerald-300 mb-1.5">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-300/30 text-2xs font-bold uppercase tracking-widest text-emerald-300 mb-1.5">
                             <LucideIcons.Sparkles size={11} />
                             <span>Quase tudo pronto</span>
                           </span>
@@ -326,7 +326,7 @@ export function Cadastro() {
                             <LucideIcons.Mail size={16} strokeWidth={2} />
                           </div>
                           <div className="min-w-0 text-left">
-                            <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <span className="block text-2xs font-semibold uppercase tracking-wider text-slate-400">
                               E-mail de confirmação
                             </span>
                             <strong className="block text-xs sm:text-sm font-bold text-slate-900 truncate">
@@ -338,7 +338,7 @@ export function Cadastro() {
                         <button
                           type="button"
                           onClick={handleVoltarParaEdicao}
-                          className="h-8 px-3 rounded-full bg-white hover:bg-slate-900 text-slate-700 hover:text-white border border-slate-200/90 hover:border-slate-900 text-[11px] font-semibold transition-all shrink-0 cursor-pointer active:scale-95"
+                          className="h-8 px-3 rounded-full bg-white hover:bg-slate-900 text-slate-700 hover:text-white border border-slate-200/90 hover:border-slate-900 text-2xs font-semibold transition-all shrink-0 cursor-pointer active:scale-95"
                           title="Corrigir endereço de e-mail"
                         >
                           Alterar
@@ -356,7 +356,7 @@ export function Cadastro() {
                               {statusDocumento.tipo}: {documento}
                             </span>
                           </div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full shrink-0">
+                          <span className="text-2xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full shrink-0">
                             Validado
                           </span>
                         </div>
@@ -368,7 +368,7 @@ export function Cadastro() {
                             </span>
                             <span className="font-semibold truncate">Contato: {telefone}</span>
                           </div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 bg-white border border-slate-200/80 px-2 py-0.5 rounded-full shrink-0">
+                          <span className="text-2xs font-bold uppercase tracking-wider text-slate-600 bg-white border border-slate-200/80 px-2 py-0.5 rounded-full shrink-0">
                             Registrado
                           </span>
                         </div>
@@ -387,7 +387,7 @@ export function Cadastro() {
                       {!mensagemReenvio && !erro && (
                         <div className="w-full flex items-start gap-2.5 bg-amber-50/75 border border-amber-200/80 rounded-2xl p-3 text-left mb-4">
                           <LucideIcons.Info size={15} className="text-amber-600 shrink-0 mt-0.5" />
-                          <p className="text-[11px] text-slate-600 leading-relaxed">
+                          <p className="text-2xs text-slate-600 leading-relaxed">
                             Abra seu e-mail na <strong className="text-slate-800">Caixa de Entrada</strong> (ou na pasta{' '}
                             <strong className="text-slate-800">Spam / Promoções</strong>) e clique no{' '}
                             <strong className="text-slate-800">link de confirmação recebido</strong> para validar seu cadastro e liberar o login.
@@ -469,7 +469,7 @@ export function Cadastro() {
                           <span>Voltar</span>
                         </button>
 
-                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center gap-1 text-2xs text-slate-500">
                           <LucideIcons.ShieldCheck size={14} className="text-emerald-600" />
                           <span>Ambiente Seguro</span>
                         </span>
@@ -482,7 +482,7 @@ export function Cadastro() {
                         </div>
 
                         <div className="min-w-0 flex-1">
-                          <span className="block text-[11px] font-sans uppercase tracking-widest text-slate-400 truncate">
+                          <span className="block text-2xs font-sans uppercase tracking-widest text-slate-400 truncate">
                             T-System Beach
                           </span>
                           <h2 className="text-base sm:text-lg font-semibold text-slate-800 tracking-tight truncate">

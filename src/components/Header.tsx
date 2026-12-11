@@ -3,13 +3,20 @@ import { useState, useContext, useRef, useEffect, useMemo, Fragment } from 'reac
 import { useNavigate, useLocation } from 'react-router-dom';
 import { AppContext, NOME_PADRAO_SISTEMA } from '../context/AppContext';
 import { BannerDegustacao } from './BannerDegustacao';
+import { BannerComunicadoSaaS } from './BannerComunicadoSaaS';
 import { AvatarUsuario } from './AvatarUsuario';
 import { NavegacaoSistema, type NavItemConfig } from './NavegacaoSistema';
 import { formatarIdentificacaoLocal } from '../utils/comandasUtils';
 import { podeAcessarMesa, temAlgumaPermissaoGestao, temPermissaoModulo } from '../utils/permissoes';
+import {
+  EVENTO_COMUNICADOS_ATUALIZADOS,
+  fecharComunicadoParaUsuario,
+  listarComunicadosAtivosParaEmpresa,
+  type ComunicadoSaaS
+} from '../utils/comunicadosSaaS';
 import * as LucideIcons from '../utils/lucideIcons';
 
-type CategoriaAlerta = 'bar' | 'financeiro' | 'estoque';
+type CategoriaAlerta = 'bar' | 'financeiro' | 'estoque' | 'comunicado';
 
 interface AlertaSistema {
   id: string;
@@ -31,6 +38,7 @@ export function Header() {
 
   const [menuAberto, setMenuAberto] = useState(false);
   const [alertasAberto, setAlertasAberto] = useState(false);
+  const [comunicadosAtivos, setComunicadosAtivos] = useState<ComunicadoSaaS[]>([]);
   const [idsLidos, setIdsLidos] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -56,11 +64,29 @@ export function Header() {
 
   // Aba do navegador com a identidade do estabelecimento
   const nomeExibicaoEmpresa = contexto?.dadosEmpresa?.nome_exibicao?.trim();
+  const empresaIdAtual = contexto?.dadosEmpresa?.id;
   useEffect(() => {
     document.title = nomeExibicaoEmpresa
       ? `${nomeExibicaoEmpresa} · ${NOME_PADRAO_SISTEMA}`
       : `T-${NOME_PADRAO_SISTEMA}`;
   }, [nomeExibicaoEmpresa]);
+
+  useEffect(() => {
+    if (!empresaIdAtual) return;
+    let ativo = true;
+
+    const carregarComunicados = async () => {
+      const lista = await listarComunicadosAtivosParaEmpresa(empresaIdAtual);
+      if (ativo) setComunicadosAtivos(lista);
+    };
+
+    void carregarComunicados();
+    window.addEventListener(EVENTO_COMUNICADOS_ATUALIZADOS, carregarComunicados);
+    return () => {
+      ativo = false;
+      window.removeEventListener(EVENTO_COMUNICADOS_ATUALIZADOS, carregarComunicados);
+    };
+  }, [empresaIdAtual]);
 
   const isAdmin = garcom?.cargo === 'admin' || garcom?.cargo === 'super_admin';
   const podeMesas = temPermissaoModulo(garcom, 'mesas');
@@ -241,8 +267,22 @@ export function Header() {
       }
     }
 
+    // 5. COMUNICADOS DA PLATAFORMA (Super Admin -> Estabelecimento)
+    comunicadosAtivos.forEach((com) => {
+      lista.push({
+        id: `comunicado_${com.id}`,
+        categoria: 'comunicado',
+        titulo: com.titulo,
+        descricao: com.mensagem,
+        detalheTempo: formatarDiaMesHora(com.criadoEm),
+        ordemTimestamp: converterHoraPedidoMs(com.criadoEm, 50000),
+        rotaDestino: com.linkAcao || '/admin',
+        prioridadeAlta: com.categoria === 'importante'
+      });
+    });
+
     return lista.sort((a, b) => b.ordemTimestamp - a.ordemTimestamp);
-  }, [contexto, garcom, podeMesas, podeCozinha, podeCaixa, podeEstoque, podeFinanceiro]);
+  }, [contexto, garcom, podeMesas, podeCozinha, podeCaixa, podeEstoque, podeFinanceiro, comunicadosAtivos]);
 
   const alertasNaoLidos = useMemo(
     () => alertasSistema.filter((a) => !idsLidos.includes(a.id)),
@@ -764,10 +804,15 @@ export function Header() {
                                 Icone: LucideIcons.Wallet,
                                 cor: 'bg-green-50 text-green-600'
                               }
-                            : {
-                                Icone: LucideIcons.PackageSearch,
-                                cor: 'bg-rose-50 text-rose-600'
-                              };
+                            : alerta.categoria === 'comunicado'
+                              ? {
+                                  Icone: LucideIcons.BellRing,
+                                  cor: 'bg-sky-50 text-sky-600'
+                                }
+                              : {
+                                  Icone: LucideIcons.PackageSearch,
+                                  cor: 'bg-rose-50 text-rose-600'
+                                };
 
                       const IconeAlerta = iconeConfig.Icone;
 
@@ -777,6 +822,13 @@ export function Header() {
                           type="button"
                           onClick={() => {
                             marcarAlertaComoLido(alerta.id);
+                            if (alerta.categoria === 'comunicado' && empresaIdAtual) {
+                              fecharComunicadoParaUsuario(
+                                alerta.id.replace(/^comunicado_/, ''),
+                                empresaIdAtual,
+                                garcom.id
+                              );
+                            }
                             setAlertasAberto(false);
                             navigate(alerta.rotaDestino);
                           }}
@@ -880,6 +932,13 @@ export function Header() {
       {/* Espaçadores automáticos da página (safe-area iOS + BannerDegustacao) */}
       <div className="h-safe-top w-full shrink-0" aria-hidden="true" />
       {emPeriodoDeTeste && <div className="h-9 sm:h-10 w-full shrink-0" aria-hidden="true" />}
+
+      {/* Comunicados enviados pelo Super Admin (leitura discreta e fechamento em 1 toque) */}
+      <BannerComunicadoSaaS
+        empresaId={empresaIdAtual}
+        usuarioId={garcom.id}
+        ocultarBannerFlutuante={isComanda || path === '/cozinha'}
+      />
     </Fragment>
   );
 }

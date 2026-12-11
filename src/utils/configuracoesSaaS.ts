@@ -16,6 +16,20 @@ export interface CicloAssinaturaConfig {
   destaqueBadge: string;
   linkCheckoutDireto: string;
   ativo: boolean;
+  valorMensalOriginal?: number;
+  valorTotalOriginal?: number;
+  campanhaNomeAtiva?: string;
+  descontoCampanhaAplicado?: number;
+}
+
+export interface CampanhaPromocionalSaaS {
+  ativa: boolean;
+  nome: string;
+  dataFim: string;
+  descontoPlanoAtivo: boolean;
+  descontoPlanoPercentual: number;
+  descontoModulosAtivo: boolean;
+  descontoModulosPercentual: number;
 }
 
 export interface ConfiguracaoGlobalSaaS {
@@ -37,6 +51,7 @@ export interface ConfiguracaoGlobalSaaS {
     financeiro: number;
     qrcodes: number;
   };
+  campanha: CampanhaPromocionalSaaS;
   ciclos: Record<IdCicloCobranca, CicloAssinaturaConfig>;
 }
 
@@ -166,6 +181,15 @@ export const CONFIGURACAO_SAAS_PADRAO: ConfiguracaoGlobalSaaS = {
     financeiro: 29.90,
     qrcodes: 24.90
   },
+  campanha: {
+    ativa: false,
+    nome: 'Black Friday',
+    dataFim: '',
+    descontoPlanoAtivo: true,
+    descontoPlanoPercentual: 20,
+    descontoModulosAtivo: false,
+    descontoModulosPercentual: 15
+  },
   ciclos: {
     mensal: {
       id: 'mensal',
@@ -281,6 +305,13 @@ function mesclarConfiguracao(
   const precosParciais = (restante.precosModulos || {}) as Partial<Record<'financeiro' | 'qrcodes', unknown>>;
   const precoFinanceiro = Number(precosParciais.financeiro);
   const precoQrcodes = Number(precosParciais.qrcodes);
+  const campanhaParcial = (restante.campanha || {}) as Partial<CampanhaPromocionalSaaS>;
+  const descPlanoBruto = Number(
+    campanhaParcial.descontoPlanoPercentual ?? CONFIGURACAO_SAAS_PADRAO.campanha.descontoPlanoPercentual
+  );
+  const descModulosBruto = Number(
+    campanhaParcial.descontoModulosPercentual ?? CONFIGURACAO_SAAS_PADRAO.campanha.descontoModulosPercentual
+  );
 
   return {
     ...CONFIGURACAO_SAAS_PADRAO,
@@ -311,6 +342,40 @@ function mesclarConfiguracao(
           ? Number(precoQrcodes.toFixed(2))
           : CONFIGURACAO_SAAS_PADRAO.precosModulos.qrcodes
     },
+    campanha: {
+      ativa: Boolean(campanhaParcial.ativa),
+      nome:
+        typeof campanhaParcial.nome === 'string' && campanhaParcial.nome.trim()
+          ? campanhaParcial.nome.trim()
+          : CONFIGURACAO_SAAS_PADRAO.campanha.nome,
+      dataFim: typeof campanhaParcial.dataFim === 'string' ? campanhaParcial.dataFim.trim() : '',
+      descontoPlanoAtivo:
+        typeof campanhaParcial.descontoPlanoAtivo === 'boolean'
+          ? campanhaParcial.descontoPlanoAtivo
+          : CONFIGURACAO_SAAS_PADRAO.campanha.descontoPlanoAtivo,
+      descontoPlanoPercentual: Math.max(
+        0,
+        Math.min(
+          90,
+          Number.isFinite(descPlanoBruto)
+            ? Number(descPlanoBruto.toFixed(0))
+            : CONFIGURACAO_SAAS_PADRAO.campanha.descontoPlanoPercentual
+        )
+      ),
+      descontoModulosAtivo:
+        typeof campanhaParcial.descontoModulosAtivo === 'boolean'
+          ? campanhaParcial.descontoModulosAtivo
+          : CONFIGURACAO_SAAS_PADRAO.campanha.descontoModulosAtivo,
+      descontoModulosPercentual: Math.max(
+        0,
+        Math.min(
+          90,
+          Number.isFinite(descModulosBruto)
+            ? Number(descModulosBruto.toFixed(0))
+            : CONFIGURACAO_SAAS_PADRAO.campanha.descontoModulosPercentual
+        )
+      )
+    },
     ciclos: {
       mensal: normalizarCicloConfig(CONFIGURACAO_SAAS_PADRAO.ciclos.mensal, ciclosParciais.mensal),
       trimestral: normalizarCicloConfig(CONFIGURACAO_SAAS_PADRAO.ciclos.trimestral, ciclosParciais.trimestral),
@@ -320,11 +385,40 @@ function mesclarConfiguracao(
   };
 }
 
+export function ehCampanhaPromocionalVigente(
+  campanha?: CampanhaPromocionalSaaS | null
+): boolean {
+  if (!campanha?.ativa) return false;
+  if (!campanha.dataFim) return true;
+  const limite = new Date(`${campanha.dataFim.trim()}T23:59:59`);
+  if (Number.isNaN(limite.getTime())) return true;
+  return limite.getTime() >= Date.now();
+}
+
+export function obterDescontoCampanhaPlano(
+  config?: ConfiguracaoGlobalSaaS | null
+): number {
+  if (!config?.campanha) return 0;
+  if (!ehCampanhaPromocionalVigente(config.campanha)) return 0;
+  if (!config.campanha.descontoPlanoAtivo) return 0;
+  const pct = Number(config.campanha.descontoPlanoPercentual || 0);
+  return pct > 0 ? Math.min(90, pct) : 0;
+}
+
+export function obterDescontoCampanhaModulos(
+  config?: ConfiguracaoGlobalSaaS | null
+): number {
+  if (!config?.campanha) return 0;
+  if (!ehCampanhaPromocionalVigente(config.campanha)) return 0;
+  if (!config.campanha.descontoModulosAtivo) return 0;
+  const pct = Number(config.campanha.descontoModulosPercentual || 0);
+  return pct > 0 ? Math.min(90, pct) : 0;
+}
+
 /**
  * Motor único e determinístico de precificação de ciclos:
  * - Para quem AINDA NÃO CONTRATOU (status_assinatura === 'pendente' ou sem data_vencimento):
- *   exibe SEMPRE os valores globais atualizados salvos pelo Super Admin em
- *   "Preços, Ciclos & Promoções da Assinatura" (possuiValorPersonalizado = false).
+ *   exibe SEMPRE os valores globais atualizados salvos pelo Super Admin, aplicando a campanha do plano quando vigente.
  */
 function calcularCiclosPlanoBase(
   configSaaS: ConfiguracaoGlobalSaaS,
@@ -335,11 +429,35 @@ function calcularCiclosPlanoBase(
   valorMensalReferencia: number;
 } {
   const ciclosAtivos = ORDEM_CICLOS_ASSINATURA.map((id) => configSaaS.ciclos[id]).filter((c) => c.ativo);
-  const listaBase = ciclosAtivos.length > 0 ? ciclosAtivos : [configSaaS.ciclos.mensal];
+  const listaBaseSemCampanha = ciclosAtivos.length > 0 ? ciclosAtivos : [configSaaS.ciclos.mensal];
+  const descontoCampanhaPlano = obterDescontoCampanhaPlano(configSaaS);
 
   const valorMensalGlobal = Number(configSaaS.ciclos.mensal.valorMensalEquivalente || 40);
   const statusEmpresa = String(empresa?.status_assinatura || 'pendente');
   const isAindaNaoContratou = statusEmpresa === 'pendente' || !empresa?.data_vencimento;
+
+  const listaBase =
+    isAindaNaoContratou && descontoCampanhaPlano > 0
+      ? listaBaseSemCampanha.map((ciclo) => {
+          const fator = 1 - descontoCampanhaPlano / 100;
+          const mensalPromo = Number((ciclo.valorMensalEquivalente * fator).toFixed(2));
+          const totalPromo = Number((ciclo.valorTotalCiclo * fator).toFixed(2));
+          return {
+            ...ciclo,
+            valorMensalOriginal: ciclo.valorMensalEquivalente,
+            valorTotalOriginal: ciclo.valorTotalCiclo,
+            valorMensalEquivalente: mensalPromo,
+            valorTotalCiclo: totalPromo,
+            campanhaNomeAtiva: configSaaS.campanha.nome,
+            descontoCampanhaAplicado: descontoCampanhaPlano
+          };
+        })
+      : listaBaseSemCampanha;
+
+  const valorMensalReferenciaGlobal =
+    isAindaNaoContratou && descontoCampanhaPlano > 0
+      ? Number((valorMensalGlobal * (1 - descontoCampanhaPlano / 100)).toFixed(2))
+      : valorMensalGlobal;
 
   const valorMensalBanco = typeof empresa?.valor_mensalidade === 'number' ? Number(empresa.valor_mensalidade) : null;
 
@@ -390,7 +508,7 @@ function calcularCiclosPlanoBase(
         ? valorMensalBanco
         : !isAindaNaoContratou
           ? valorReferenciaCicloGlobal
-          : valorMensalGlobal;
+          : valorMensalReferenciaGlobal;
 
     return {
       listaCiclos: listaBase,
@@ -1135,21 +1253,49 @@ export async function consultarStatusPagamentoMercadoPago(
   return { approved: false, status: 'pending' };
 }
 
+export interface ResumoPrecoModulo {
+  valorTabela: number;
+  valorFinal: number;
+  descontoPercentual: number;
+  campanhaNome: string;
+}
+
+export function obterResumoPrecoModulo(
+  config: ConfiguracaoGlobalSaaS | null | undefined,
+  moduloId: string,
+  valorBanco?: number | string | null
+): ResumoPrecoModulo {
+  const mapa = config?.precosModulos as Record<string, unknown> | undefined;
+  const valorConfig = Number(mapa?.[moduloId]);
+  const valorRemoto = Number(valorBanco);
+
+  let valorTabela = moduloId === 'qrcodes' ? 24.9 : 29.9;
+  if (Number.isFinite(valorConfig) && valorConfig > 0) {
+    valorTabela = Number(valorConfig.toFixed(2));
+  } else if (Number.isFinite(valorRemoto) && valorRemoto > 0) {
+    valorTabela = Number(valorRemoto.toFixed(2));
+  }
+
+  const descontoPercentual = obterDescontoCampanhaModulos(config);
+  const valorFinal =
+    descontoPercentual > 0
+      ? Number((valorTabela * (1 - descontoPercentual / 100)).toFixed(2))
+      : valorTabela;
+
+  return {
+    valorTabela,
+    valorFinal,
+    descontoPercentual,
+    campanhaNome: descontoPercentual > 0 ? config?.campanha?.nome || 'Promoção' : ''
+  };
+}
+
 export function obterPrecoMensalModulo(
   config: ConfiguracaoGlobalSaaS | null | undefined,
   moduloId: string,
   valorBanco?: number | string | null
 ): number {
-  const mapa = config?.precosModulos as Record<string, unknown> | undefined;
-  const valorConfig = Number(mapa?.[moduloId]);
-  if (Number.isFinite(valorConfig) && valorConfig > 0) {
-    return Number(valorConfig.toFixed(2));
-  }
-  const valorRemoto = Number(valorBanco);
-  if (Number.isFinite(valorRemoto) && valorRemoto > 0) {
-    return Number(valorRemoto.toFixed(2));
-  }
-  return moduloId === 'qrcodes' ? 24.90 : 29.90;
+  return obterResumoPrecoModulo(config, moduloId, valorBanco).valorFinal;
 }
 
 async function obterContextoPagadorEmpresaAtual() {

@@ -198,10 +198,11 @@ export function PainelModulosEmpresa({
         const configLocal = obterConfiguracaoGlobalLocal();
         const listaBanco = ((resCat.data as ModuloCatalogoRow[] | null) || []).map((item) => ({
           ...item,
-          valor_mensal_sugerido:
-            Number(item.valor_mensal_sugerido ?? 0) > 0
-              ? Number(item.valor_mensal_sugerido)
-              : obterPrecoMensalModulo(configLocal, item.id)
+          valor_mensal_sugerido: obterPrecoMensalModulo(
+            configLocal,
+            item.id,
+            item.valor_mensal_sugerido
+          )
         }));
         const idsBanco = new Set(listaBanco.map((item) => item.id));
         const extrasLocais: ModuloCatalogoRow[] = obterModulosAdicionaisCatalogo()

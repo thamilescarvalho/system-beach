@@ -22,6 +22,11 @@ import {
   EVENTO_CONSENTIMENTO_COOKIES_ATUALIZADO,
   obterConsentimentoCookies
 } from './utils/consentimentoCookies';
+import {
+  detectarPayloadSuspeito,
+  registrarAlertaSegurancaSaaS,
+  registrarEventoFunilSaaS
+} from './utils/telemetriaSaaS';
 
 // Páginas carregadas sob demanda (Code Splitting com retry automático para internet móvel/HMR)
 const importarLandingPage = () => import('./pages/LandingPage');
@@ -159,6 +164,71 @@ function RootRoute() {
 
 function ConteudoRotasComBoundary() {
   const location = useLocation();
+  const contexto = useAppContext();
+
+  // Telemetria leve de visitas públicas, cliques comerciais e detecção de tentativas suspeitas
+  useEffect(() => {
+    const path = location.pathname;
+    const urlCompleta = `${path}${location.search || ''}`;
+    const payloadSuspeito = detectarPayloadSuspeito(urlCompleta);
+    if (payloadSuspeito) {
+      registrarAlertaSegurancaSaaS({
+        tipo: 'payload_suspeito',
+        severidade: 'alta',
+        rota: path,
+        detalhe: `${payloadSuspeito} detectado na URL`
+      });
+    }
+
+    if (path === '/master' && !contexto.carregandoContexto && contexto.garcomLogado && contexto.garcomLogado.cargo !== 'super_admin') {
+      registrarAlertaSegurancaSaaS({
+        tipo: 'acesso_negado_master',
+        severidade: 'alta',
+        rota: '/master',
+        identificador: contexto.garcomLogado.email,
+        detalhe: 'Tentativa não autorizada de acesso à rota exclusiva /master'
+      });
+    }
+
+    if ((path === '/' && !contexto.carregandoContexto && !contexto.garcomLogado) || path === '/landing') {
+      registrarEventoFunilSaaS('visita_landing', { unicoNaSessao: true });
+    } else if (path === '/login') {
+      registrarEventoFunilSaaS('visita_login', { unicoNaSessao: true });
+    } else if (path === '/cadastro') {
+      registrarEventoFunilSaaS('visita_cadastro', { unicoNaSessao: true });
+    } else if (path === '/assinatura-pendente' || path === '/admin/assinatura/renovar') {
+      registrarEventoFunilSaaS('visita_pagamento', { unicoNaSessao: true });
+    }
+  }, [location.pathname, location.search, contexto.carregandoContexto, contexto.garcomLogado]);
+
+  useEffect(() => {
+    const aoClicar = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const elemento = target.closest('a, button');
+      if (!elemento) return;
+
+      const href = (elemento.getAttribute('href') || '').toLowerCase();
+      const texto = `${elemento.textContent || ''} ${elemento.getAttribute('aria-label') || ''}`.toLowerCase();
+
+      if (href.includes('wa.me') || href.includes('whatsapp.com') || texto.includes('whatsapp') || texto.includes('entrar em contato')) {
+        registrarEventoFunilSaaS('clique_contato');
+        return;
+      }
+
+      if (
+        href === '/cadastro' ||
+        href.endsWith('/cadastro') ||
+        ((location.pathname === '/' || location.pathname === '/landing' || location.pathname === '/login') &&
+          (texto.includes('criar conta') || texto.includes('testar grátis')))
+      ) {
+        registrarEventoFunilSaaS('clique_criar_conta');
+      }
+    };
+
+    document.addEventListener('click', aoClicar, { capture: true });
+    return () => document.removeEventListener('click', aoClicar, { capture: true });
+  }, [location.pathname]);
 
   return (
     <ErrorBoundarySistema resetKey={location.pathname}>

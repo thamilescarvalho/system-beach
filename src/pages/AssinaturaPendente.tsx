@@ -147,14 +147,26 @@ function CicloCard3D({
       </span>
 
       {/* Valor mensal equivalente */}
-      <div className="mt-3 flex items-baseline gap-1">
-        <span className={`text-[11px] font-semibold ${ativo ? 'text-slate-400' : 'text-slate-400'}`}>
-          R$
-        </span>
-        <span className="text-lg sm:text-xl font-bold tracking-tight tabular-nums">
-          {formatarMoeda(ciclo.valorMensalEquivalente)}
-        </span>
-        <span className={`text-[11px] ${ativo ? 'text-slate-400' : 'text-slate-400'}`}>/mês</span>
+      <div className="mt-3">
+        {typeof ciclo.valorMensalOriginal === 'number' && ciclo.valorMensalOriginal > ciclo.valorMensalEquivalente && (
+          <div className="flex items-center gap-1.5 mb-0.5">
+            <span className="text-2xs text-slate-400 line-through tabular-nums">
+              R$ {formatarMoeda(ciclo.valorMensalOriginal)}
+            </span>
+            {ciclo.descontoCampanhaAplicado ? (
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 text-2xs font-semibold">
+                -{ciclo.descontoCampanhaAplicado}% {ciclo.campanhaNomeAtiva || 'Promo'}
+              </span>
+            ) : null}
+          </div>
+        )}
+        <div className="flex items-baseline gap-1">
+          <span className="text-2xs font-semibold text-slate-400">R$</span>
+          <span className="text-lg sm:text-xl font-bold tracking-tight tabular-nums">
+            {formatarMoeda(ciclo.valorMensalEquivalente)}
+          </span>
+          <span className="text-2xs text-slate-400">/mês</span>
+        </div>
       </div>
 
       {/* Total do ciclo + desconto */}

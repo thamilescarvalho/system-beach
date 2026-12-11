@@ -102,6 +102,7 @@ interface CheckoutRequestBody {
     | 'createModulePreference'
     | 'createModulePix'
     | 'verifyPayment'
+    | 'superAdminReprocessPayment'
     | 'getIntegrationStatus'
     | 'saveAndTestToken'
     | 'testConnection';
@@ -112,6 +113,40 @@ interface CheckoutRequestBody {
   paymentId?: string;
   faturaId?: string;
   token?: string;
+}
+
+interface LogPagamentoCheckoutPayload {
+  payment_id: string;
+  status_mp: string;
+  empresa_id?: string | null;
+  referencia_externa?: string | null;
+  valor?: number | null;
+  origem: 'checkout_verify' | 'super_admin_retry';
+  mensagem?: string | null;
+  reprocessado_em?: string | null;
+}
+
+async function registrarLogCheckoutMP(
+  supabaseAdmin: SupabaseClient,
+  payload: LogPagamentoCheckoutPayload
+): Promise<void> {
+  try {
+    await supabaseAdmin.from('webhooks_mercadopago_log').insert([
+      {
+        payment_id: payload.payment_id,
+        topico: 'payment',
+        status_mp: payload.status_mp,
+        empresa_id: payload.empresa_id || null,
+        referencia_externa: payload.referencia_externa || null,
+        valor: typeof payload.valor === 'number' && Number.isFinite(payload.valor) ? payload.valor : null,
+        origem: payload.origem,
+        mensagem: payload.mensagem || null,
+        reprocessado_em: payload.reprocessado_em || null
+      }
+    ])
+  } catch {
+    // Silencioso caso a migration ainda não tenha sido aplicada
+  }
 }
 
 interface EmpresaRow {
@@ -203,6 +238,29 @@ async function obterTokenMercadoPago(
   return { token: '', source: 'none' }
 }
 
+function ehCampanhaVigenteServer(configDados: Record<string, unknown>): {
+  ativa: boolean;
+  descontoPlano: number;
+  descontoModulos: number;
+} {
+  const camp = (configDados.campanha || {}) as Record<string, unknown>
+  if (!camp || !camp.ativa) return { ativa: false, descontoPlano: 0, descontoModulos: 0 }
+  const dataFim = typeof camp.dataFim === 'string' ? camp.dataFim.trim() : ''
+  if (dataFim) {
+    const limite = new Date(`${dataFim}T23:59:59`)
+    if (!Number.isNaN(limite.getTime()) && limite.getTime() < Date.now()) {
+      return { ativa: false, descontoPlano: 0, descontoModulos: 0 }
+    }
+  }
+  const pctPlano = camp.descontoPlanoAtivo ? Number(camp.descontoPlanoPercentual ?? 0) : 0
+  const pctMod = camp.descontoModulosAtivo ? Number(camp.descontoModulosPercentual ?? 0) : 0
+  return {
+    ativa: true,
+    descontoPlano: Number.isFinite(pctPlano) && pctPlano > 0 ? Math.min(90, pctPlano) : 0,
+    descontoModulos: Number.isFinite(pctMod) && pctMod > 0 ? Math.min(90, pctMod) : 0
+  }
+}
+
 function calcularValoresCiclo(
   cicloIdReq: string | undefined,
   empresa: EmpresaRow,
@@ -218,6 +276,11 @@ function calcularValoresCiclo(
   const statusEmpresa = String(empresa.status_assinatura || 'pendente')
   const isAindaNaoContratou = statusEmpresa === 'pendente' || !empresa.data_vencimento
   const isDefaultLegado = Math.abs(valorMensalCliente - 149.90) < 0.05 && Math.abs(valorMensalPadrao - 149.90) > 0.05
+
+  const campanha = ehCampanhaVigenteServer(configDados)
+  if (isAindaNaoContratou && campanha.descontoPlano > 0) {
+    valorTotalFinal = Number((valorTotalFinal * (1 - campanha.descontoPlano / 100)).toFixed(2))
+  }
 
   if (
     !isAindaNaoContratou &&
@@ -261,6 +324,7 @@ const PRECOS_MODULOS_PADRAO: Record<string, { nome: string; valorMensal: number 
 
 async function calcularValoresModuloServer(
   supabaseAdmin: SupabaseClient,
+  empresaId: string | undefined,
   moduloIdReq: string | undefined,
   cicloIdReq: string | undefined,
   configDados: Record<string, unknown>
@@ -273,6 +337,7 @@ async function calcularValoresModuloServer(
 
   let valorMensal = Number.isFinite(precoConfig) && precoConfig > 0 ? precoConfig : 0
   let nomeModulo = padraoMod.nome
+  let valorContratadoCongelado = 0
 
   const { data: catRow } = await supabaseAdmin
     .from('modulos_catalogo')
@@ -283,11 +348,36 @@ async function calcularValoresModuloServer(
   if (catRow?.nome) {
     nomeModulo = String(catRow.nome)
   }
-  if (valorMensal <= 0 && Number(catRow?.valor_mensal_sugerido) > 0) {
-    valorMensal = Number(catRow.valor_mensal_sugerido)
+
+  if (empresaId) {
+    const { data: empMod } = await supabaseAdmin
+      .from('empresa_modulos')
+      .select('ativo, valor_mensal, data_vencimento')
+      .eq('empresa_id', empresaId)
+      .eq('modulo_id', moduloId)
+      .maybeSingle()
+
+    const vigente =
+      Boolean(empMod?.ativo) &&
+      (!empMod?.data_vencimento || new Date(String(empMod.data_vencimento)).getTime() >= Date.now())
+    if (vigente && Number(empMod?.valor_mensal ?? 0) > 0) {
+      valorContratadoCongelado = Number(empMod?.valor_mensal)
+    }
   }
-  if (valorMensal <= 0) {
-    valorMensal = padraoMod.valorMensal
+
+  if (valorContratadoCongelado > 0) {
+    valorMensal = valorContratadoCongelado
+  } else {
+    if (valorMensal <= 0 && Number(catRow?.valor_mensal_sugerido) > 0) {
+      valorMensal = Number(catRow.valor_mensal_sugerido)
+    }
+    if (valorMensal <= 0) {
+      valorMensal = padraoMod.valorMensal
+    }
+    const campanha = ehCampanhaVigenteServer(configDados)
+    if (campanha.descontoModulos > 0) {
+      valorMensal = Number((valorMensal * (1 - campanha.descontoModulos / 100)).toFixed(2))
+    }
   }
 
   valorMensal = Number(valorMensal.toFixed(2))
@@ -571,6 +661,256 @@ serve(async (req: Request) => {
     }
 
     // ==========================================================================
+    // AÇÃO ADMINISTRATIVA SUPER ADMIN: REPROCESSAR / VERIFICAR PAGAMENTO MP
+    // ==========================================================================
+    if (action === 'superAdminReprocessPayment') {
+      if (perfil.cargo !== 'super_admin') {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Apenas o Super Admin pode reprocessar pagamentos.' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
+        )
+      }
+
+      const paymentIdClean = (body.paymentId || '').trim()
+      if (!paymentIdClean) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Informe o Payment ID do Mercado Pago.' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+        )
+      }
+
+      const { token: mpAdminToken } = await obterTokenMercadoPago(supabaseAdmin, configDados)
+      if (!mpAdminToken || ehPublicKeyMercadoPago(mpAdminToken)) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Access Token do Mercado Pago não configurado no servidor.' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 503 }
+        )
+      }
+
+      const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentIdClean)}`, {
+        headers: {
+          Authorization: `Bearer ${mpAdminToken}`,
+          'Content-Type': 'application/json'
+        }
+      })
+
+      if (!mpRes.ok) {
+        await registrarLogCheckoutMP(supabaseAdmin, {
+          payment_id: paymentIdClean,
+          status_mp: 'error',
+          origem: 'super_admin_retry',
+          mensagem: `Reprocessamento falhou na API Mercado Pago (HTTP ${mpRes.status}).`,
+          reprocessado_em: new Date().toISOString()
+        })
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            approved: false,
+            status: 'error',
+            paymentId: paymentIdClean,
+            error: `Mercado Pago retornou HTTP ${mpRes.status} para este Payment ID.`
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+        )
+      }
+
+      const payment = (await mpRes.json()) as MercadoPagoPaymentResponse
+      const rawRef = payment.external_reference || ''
+      const valorPagoReal = Number(payment.transaction_amount || 0)
+      const agoraIso = new Date().toISOString()
+
+      if (rawRef.startsWith('MODULO|')) {
+        const [, refEmpresaIdMod, refModuloId, refCicloMod] = rawRef.split('|')
+        const empresaValida = refEmpresaIdMod && /^[0-9a-f-]{36}$/i.test(refEmpresaIdMod) ? refEmpresaIdMod : null
+        let nomeEmpresaAlvo = ''
+
+        if (empresaValida) {
+          const { data: empModRow } = await supabaseAdmin
+            .from('empresas')
+            .select('nome_fantasia')
+            .eq('id', empresaValida)
+            .maybeSingle()
+          nomeEmpresaAlvo = empModRow?.nome_fantasia || ''
+        }
+
+        if (payment.status === 'approved' && empresaValida) {
+          const { moduloId, cicloPadrao, valorMensal, valorTotalFinal } = await calcularValoresModuloServer(
+            supabaseAdmin,
+            empresaValida,
+            refModuloId,
+            refCicloMod,
+            configDados
+          )
+          const valorEfetivoPago = valorPagoReal > 0 ? valorPagoReal : valorTotalFinal
+          const valorMensalEfetivo =
+            valorEfetivoPago > 0
+              ? Number((valorEfetivoPago / cicloPadrao.meses).toFixed(2))
+              : valorMensal
+
+          await supabaseAdmin.rpc('confirmar_pagamento_modulo_mp', {
+            p_empresa_id: empresaValida,
+            p_modulo_id: moduloId,
+            p_ciclo_id: cicloPadrao.id,
+            p_dias_vigencia: cicloPadrao.diasVigencia,
+            p_valor_mensal: valorMensalEfetivo,
+            p_valor_pago: valorEfetivoPago,
+            p_payment_id: String(payment.id)
+          })
+
+          const msg = `Módulo ${moduloId} (${cicloPadrao.id}) reprocessado e confirmado.`
+          await registrarLogCheckoutMP(supabaseAdmin, {
+            payment_id: String(payment.id),
+            status_mp: payment.status,
+            empresa_id: empresaValida,
+            referencia_externa: rawRef,
+            valor: valorEfetivoPago,
+            origem: 'super_admin_retry',
+            mensagem: msg,
+            reprocessado_em: agoraIso
+          })
+
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              approved: true,
+              status: payment.status,
+              paymentId: String(payment.id),
+              amount: valorEfetivoPago,
+              externalReference: rawRef,
+              empresaId: empresaValida,
+              empresaNome: nomeEmpresaAlvo,
+              mensagem: msg
+            }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+          )
+        }
+
+        const msgPendente = `Status atual no Mercado Pago: ${payment.status}. Nenhuma alteração aplicada.`
+        await registrarLogCheckoutMP(supabaseAdmin, {
+          payment_id: String(payment.id),
+          status_mp: payment.status || 'unknown',
+          empresa_id: empresaValida,
+          referencia_externa: rawRef,
+          valor: valorPagoReal > 0 ? valorPagoReal : null,
+          origem: 'super_admin_retry',
+          mensagem: msgPendente,
+          reprocessado_em: agoraIso
+        })
+
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            approved: false,
+            status: payment.status,
+            paymentId: String(payment.id),
+            amount: valorPagoReal,
+            externalReference: rawRef,
+            empresaId: empresaValida,
+            empresaNome: nomeEmpresaAlvo,
+            mensagem: msgPendente
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+        )
+      }
+
+      const refParts = rawRef.split(/[|_]/)
+      const refEmpresaId = refParts[0] && /^[0-9a-f-]{36}$/i.test(refParts[0]) ? refParts[0] : null
+      const refCicloId = refParts[1] || 'mensal'
+      let empresaAlvo: EmpresaRow | null = null
+
+      if (refEmpresaId) {
+        const { data: empRow } = await supabaseAdmin
+          .from('empresas')
+          .select('id, nome_fantasia, status_assinatura, data_vencimento, valor_mensalidade, valor_modulos_mensal, ciclo_cobranca, documento, email_contato, mp_ultimo_pagamento_id')
+          .eq('id', refEmpresaId)
+          .maybeSingle()
+        if (empRow) {
+          empresaAlvo = empRow as EmpresaRow
+        }
+      }
+
+      if (payment.status === 'approved' && empresaAlvo) {
+        const { cicloPadrao, planoNome, valorTotalFinal, valorPlanoMensal } = calcularValoresCiclo(
+          refCicloId,
+          empresaAlvo,
+          configDados
+        )
+        const valorEfetivo = valorPagoReal > 0 ? valorPagoReal : valorTotalFinal
+        const jaProcessadoAntes = empresaAlvo.mp_ultimo_pagamento_id === String(payment.id)
+
+        await ativarEmpresaEFaturas({
+          supabaseAdmin,
+          empresa: empresaAlvo,
+          ciclo: cicloPadrao,
+          planoNome,
+          valorPlanoMensal,
+          valorPagoTotal: valorEfetivo,
+          paymentId: String(payment.id)
+        })
+
+        const msgSucesso = jaProcessadoAntes
+          ? `Pagamento já havia sido vinculado; faturas do ciclo ${cicloPadrao.nome} sincronizadas.`
+          : `Assinatura ${cicloPadrao.nome} liberada e faturas atualizadas para ${empresaAlvo.nome_fantasia}.`
+
+        await registrarLogCheckoutMP(supabaseAdmin, {
+          payment_id: String(payment.id),
+          status_mp: payment.status,
+          empresa_id: empresaAlvo.id,
+          referencia_externa: rawRef,
+          valor: valorEfetivo,
+          origem: 'super_admin_retry',
+          mensagem: msgSucesso,
+          reprocessado_em: agoraIso
+        })
+
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            approved: true,
+            status: payment.status,
+            paymentId: String(payment.id),
+            amount: valorEfetivo,
+            externalReference: rawRef,
+            empresaId: empresaAlvo.id,
+            empresaNome: empresaAlvo.nome_fantasia,
+            mensagem: msgSucesso
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+        )
+      }
+
+      const msgStatus = empresaAlvo
+        ? `Pagamento localizado (${payment.status}) para ${empresaAlvo.nome_fantasia}.`
+        : `Pagamento consultado no Mercado Pago (status: ${payment.status}).`
+
+      await registrarLogCheckoutMP(supabaseAdmin, {
+        payment_id: String(payment.id),
+        status_mp: payment.status || 'unknown',
+        empresa_id: refEmpresaId,
+        referencia_externa: rawRef,
+        valor: valorPagoReal > 0 ? valorPagoReal : null,
+        origem: 'super_admin_retry',
+        mensagem: msgStatus,
+        reprocessado_em: agoraIso
+      })
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          approved: payment.status === 'approved',
+          status: payment.status,
+          paymentId: String(payment.id),
+          amount: valorPagoReal,
+          externalReference: rawRef,
+          empresaId: refEmpresaId,
+          empresaNome: empresaAlvo?.nome_fantasia || '',
+          mensagem: msgStatus
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+      )
+    }
+
+    // ==========================================================================
     // AÇÕES DE COBRANÇA DO ESTABELECIMENTO (EXIGE TOKEN ATIVO NO SERVIDOR)
     // ==========================================================================
     const { token: mpAccessToken } = await obterTokenMercadoPago(supabaseAdmin, configDados)
@@ -632,6 +972,7 @@ serve(async (req: Request) => {
         const [, refEmpresaIdMod, refModuloId, refCicloMod] = rawRef.split('|')
         const { moduloId, cicloPadrao, valorMensal, valorTotalFinal } = await calcularValoresModuloServer(
           supabaseAdmin,
+          refEmpresaIdMod || empresaTyped.id,
           refModuloId,
           refCicloMod,
           configDados
@@ -652,6 +993,16 @@ serve(async (req: Request) => {
             p_valor_mensal: valorMensalEfetivo,
             p_valor_pago: valorPagoReal,
             p_payment_id: String(payment.id)
+          })
+
+          await registrarLogCheckoutMP(supabaseAdmin, {
+            payment_id: String(payment.id),
+            status_mp: payment.status,
+            empresa_id: empresaTyped.id,
+            referencia_externa: rawRef,
+            valor: valorPagoReal,
+            origem: 'checkout_verify',
+            mensagem: `Módulo ${moduloId} verificado pelo checkout.`
           })
 
           return new Response(
@@ -695,6 +1046,16 @@ serve(async (req: Request) => {
           valorPlanoMensal,
           valorPagoTotal: valorPagoReal,
           paymentId: String(payment.id)
+        })
+
+        await registrarLogCheckoutMP(supabaseAdmin, {
+          payment_id: String(payment.id),
+          status_mp: payment.status,
+          empresa_id: empresaTyped.id,
+          referencia_externa: rawRef,
+          valor: valorPagoReal,
+          origem: 'checkout_verify',
+          mensagem: `Assinatura ${cicloPadrao.nome} verificada pelo checkout.`
         })
 
         return new Response(
@@ -868,6 +1229,7 @@ serve(async (req: Request) => {
     if (action === 'createModulePix') {
       const { moduloId, nomeModulo, cicloPadrao, valorTotalFinal } = await calcularValoresModuloServer(
         supabaseAdmin,
+        empresaTyped.id,
         body.moduloId,
         body.cicloId,
         configDados
@@ -986,6 +1348,7 @@ serve(async (req: Request) => {
     if (action === 'createModulePreference') {
       const { moduloId, nomeModulo, cicloPadrao, valorTotalFinal } = await calcularValoresModuloServer(
         supabaseAdmin,
+        empresaTyped.id,
         body.moduloId,
         body.cicloId,
         configDados

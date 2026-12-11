@@ -9,7 +9,7 @@ import { supabase } from '../lib/supabase';
 import {
   obterConfiguracaoGlobalLocal,
   carregarConfiguracaoGlobalSaaS,
-  obterPrecoMensalModulo,
+  obterResumoPrecoModulo,
   gerarPagamentoPixModuloMercadoPago,
   criarCheckoutModuloMercadoPago,
   consultarStatusPagamentoModuloMercadoPago,
@@ -57,7 +57,10 @@ interface ModuloVitrineItem {
   rotaPrincipal: string;
   icone: DefinicaoModuloPermissao['icone'];
   beneficios: readonly string[];
+  valorTabela: number;
   valorMensalSugerido: number;
+  descontoCampanhaPercentual: number;
+  campanhaNome: string;
   contratado: boolean;
   valorContratado: number;
   cicloModulo: string | null;
@@ -347,6 +350,11 @@ export function AdminModulos() {
         const contratado = detalhe
           ? ativoNoPlano || ehModuloVigente(detalhe.ativo, detalhe.data_vencimento)
           : ativoNoPlano;
+        const resumoPreco = obterResumoPrecoModulo(
+          configSaaS,
+          defLocal.id,
+          rem?.valor_mensal_sugerido
+        );
 
         return {
           id: defLocal.id,
@@ -357,11 +365,10 @@ export function AdminModulos() {
           rotaPrincipal: defLocal.rotaPrincipal,
           icone: defLocal.icone,
           beneficios: defLocal.beneficios,
-          valorMensalSugerido: obterPrecoMensalModulo(
-            configSaaS,
-            defLocal.id,
-            rem?.valor_mensal_sugerido
-          ),
+          valorTabela: resumoPreco.valorTabela,
+          valorMensalSugerido: resumoPreco.valorFinal,
+          descontoCampanhaPercentual: resumoPreco.descontoPercentual,
+          campanhaNome: resumoPreco.campanhaNome,
           contratado,
           valorContratado: detalhe ? Number(detalhe.valor_mensal ?? 0) : 0,
           cicloModulo: detalhe?.ciclo_modulo ?? null,
@@ -375,6 +382,14 @@ export function AdminModulos() {
     () => (moduloCheckoutId ? modulosVitrine.find((m) => m.id === moduloCheckoutId) ?? null : null),
     [moduloCheckoutId, modulosVitrine]
   );
+
+  // Módulos já contratados mantêm seu valor mensal original congelado; novas contratações usam o catálogo + campanha vigente.
+  const valorMensalCheckout = useMemo(() => {
+    if (!moduloCheckout) return 0;
+    return moduloCheckout.contratado && moduloCheckout.valorContratado > 0
+      ? moduloCheckout.valorContratado
+      : moduloCheckout.valorMensalSugerido;
+  }, [moduloCheckout]);
 
   const cicloCheckout = useMemo(
     () => CICLOS_MODULO_CHECKOUT.find((c) => c.id === cicloCheckoutId) ?? CICLOS_MODULO_CHECKOUT[0],
@@ -475,7 +490,7 @@ export function AdminModulos() {
           paymentId: dadosPix.paymentId,
           moduloIdFallback: moduloCheckout.id,
           cicloIdFallback: cicloCheckout.id,
-          valorMensalFallback: moduloCheckout.valorMensalSugerido
+          valorMensalFallback: valorMensalCheckout
         });
 
         if (res.approved) {
@@ -505,9 +520,10 @@ export function AdminModulos() {
         if (!silencioso) setVerificandoPix(false);
       }
     },
-    [
+      [
       dadosPix,
       moduloCheckout,
+      valorMensalCheckout,
       moduloAtivadoSucesso,
       cicloCheckout.id,
       carregarDados,
@@ -536,7 +552,7 @@ export function AdminModulos() {
         moduloId: moduloCheckout.id,
         tituloModulo: moduloCheckout.titulo,
         cicloId: cicloCheckout.id,
-        valorMensalModulo: moduloCheckout.valorMensalSugerido
+        valorMensalModulo: valorMensalCheckout
       });
       setDadosPix(pix);
     } catch (err) {
@@ -562,7 +578,7 @@ export function AdminModulos() {
         moduloId: moduloCheckout.id,
         tituloModulo: moduloCheckout.titulo,
         cicloId: cicloCheckout.id,
-        valorMensalModulo: moduloCheckout.valorMensalSugerido
+        valorMensalModulo: valorMensalCheckout
       });
       window.location.assign(init_point);
     } catch (err) {
@@ -641,7 +657,7 @@ export function AdminModulos() {
         <section className="rounded-3xl bg-white border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-[11px] font-medium">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-2xs font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 <span>{totalModulosAtivos} de {modulosVitrine.length} módulos ativos</span>
               </span>
@@ -708,16 +724,16 @@ export function AdminModulos() {
                             {mod.titulo}
                           </h3>
                           {mod.contratado ? (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-2xs font-semibold">
                               Ativo
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium">
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-2xs font-medium">
                               Opcional
                             </span>
                           )}
                           {mod.contratado && mod.valorContratado === 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-2xs font-semibold">
                               Cortesia
                             </span>
                           )}
@@ -729,6 +745,16 @@ export function AdminModulos() {
                     </div>
 
                     <div className="text-right shrink-0">
+                      {!mod.contratado && mod.descontoCampanhaPercentual > 0 && (
+                        <div className="flex items-center justify-end gap-1 mb-0.5">
+                          <span className="text-2xs text-slate-400 line-through tabular-nums">
+                            {formatarMoeda(mod.valorTabela)}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-2xs font-semibold">
+                            -{mod.descontoCampanhaPercentual}%
+                          </span>
+                        </div>
+                      )}
                       <p className="text-base sm:text-lg font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                         {mod.contratado
                           ? mod.valorContratado === 0
@@ -736,7 +762,7 @@ export function AdminModulos() {
                             : formatarMoeda(mod.valorContratado)
                           : `+ ${formatarMoeda(mod.valorMensalSugerido)}`}
                       </p>
-                      <span className="text-[11px] text-slate-400">
+                      <span className="text-2xs text-slate-400">
                         {mod.contratado && mod.valorContratado === 0 ? 'liberado' : 'por mês'}
                       </span>
                     </div>
@@ -833,7 +859,7 @@ export function AdminModulos() {
               </span>
               <div>
                 <p className="text-xs font-semibold text-slate-900">Escolha o módulo e ciclo</p>
-                <p className="text-[11px] text-slate-500">Mensal, trimestral, semestral ou anual</p>
+                <p className="text-2xs text-slate-500">Mensal, trimestral, semestral ou anual</p>
               </div>
             </div>
 
@@ -843,7 +869,7 @@ export function AdminModulos() {
               </span>
               <div>
                 <p className="text-xs font-semibold text-slate-900">Pague via PIX ou Cartão</p>
-                <p className="text-[11px] text-slate-500">Checkout oficial Mercado Pago sem burocracia</p>
+                <p className="text-2xs text-slate-500">Checkout oficial Mercado Pago sem burocracia</p>
               </div>
             </div>
 
@@ -853,7 +879,7 @@ export function AdminModulos() {
               </span>
               <div>
                 <p className="text-xs font-semibold text-slate-900">Liberação automática em segundos</p>
-                <p className="text-[11px] text-slate-500">Acesso liberado na hora para toda a equipe</p>
+                <p className="text-2xs text-slate-500">Acesso liberado na hora para toda a equipe</p>
               </div>
             </div>
           </div>
@@ -890,7 +916,7 @@ export function AdminModulos() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-lg bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl max-h-[88dvh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150"
+              className="relative w-full max-w-lg bg-white rounded-3xl border border-slate-100 ring-1 ring-slate-900/5 shadow-2xl modal-panel-base flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-150"
             >
               {/* Cabeçalho */}
               <div className="px-5 pt-5 pb-3.5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
@@ -908,8 +934,8 @@ export function AdminModulos() {
                     >
                       {moduloCheckout.contratado ? 'Estender módulo' : 'Contratar'} · {moduloCheckout.titulo}
                     </h3>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {formatarMoeda(moduloCheckout.valorMensalSugerido)}/mês · Liberação automática
+                    <p className="text-2xs text-slate-400 truncate">
+                      {formatarMoeda(valorMensalCheckout)}/mês · Liberação automática
                     </p>
                   </div>
                 </div>
@@ -964,7 +990,7 @@ export function AdminModulos() {
                         {CICLOS_MODULO_CHECKOUT.map((ciclo) => {
                           const selecionado = ciclo.id === cicloCheckout.id;
                           const total = Number(
-                            (moduloCheckout.valorMensalSugerido * ciclo.meses).toFixed(2)
+                            (valorMensalCheckout * ciclo.meses).toFixed(2)
                           );
                           return (
                             <button
@@ -982,7 +1008,7 @@ export function AdminModulos() {
                               }`}
                             >
                               <p className="text-xs font-semibold text-slate-900">{ciclo.nome}</p>
-                              <p className="text-[11px] text-slate-400">{ciclo.resumo}</p>
+                              <p className="text-2xs text-slate-400">{ciclo.resumo}</p>
                               <p className="text-xs font-semibold text-emerald-700 tabular-nums mt-1.5">
                                 {formatarMoeda(total)}
                               </p>
@@ -1004,7 +1030,7 @@ export function AdminModulos() {
                       <span className="text-sm font-semibold text-slate-900 tabular-nums shrink-0">
                         {formatarMoeda(
                           Number(
-                            (moduloCheckout.valorMensalSugerido * cicloCheckout.meses).toFixed(2)
+                            (valorMensalCheckout * cicloCheckout.meses).toFixed(2)
                           )
                         )}
                       </span>
@@ -1055,7 +1081,7 @@ export function AdminModulos() {
                                 className="w-40 h-40 object-contain"
                               />
                             </div>
-                            <span className="text-[11px] text-slate-400 mt-2 flex items-center gap-1.5">
+                            <span className="text-2xs text-slate-400 mt-2 flex items-center gap-1.5">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
                               Aguardando pagamento automático
                             </span>

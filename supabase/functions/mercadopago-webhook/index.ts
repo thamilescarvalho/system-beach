@@ -11,7 +11,40 @@
 //      e adiciona os dias correspondentes ao ciclo contratado (30, 90, 180 ou 365 dias)!
 // ==============================================================================
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3"
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.39.3"
+
+interface LogWebhookPayload {
+  payment_id: string;
+  topico: string;
+  status_mp: string;
+  empresa_id?: string | null;
+  referencia_externa?: string | null;
+  valor?: number | null;
+  origem?: string;
+  mensagem?: string | null;
+}
+
+async function registrarLogWebhookMP(
+  supabaseAdmin: SupabaseClient,
+  payload: LogWebhookPayload
+): Promise<void> {
+  try {
+    await supabaseAdmin.from('webhooks_mercadopago_log').insert([
+      {
+        payment_id: payload.payment_id,
+        topico: payload.topico,
+        status_mp: payload.status_mp,
+        empresa_id: payload.empresa_id || null,
+        referencia_externa: payload.referencia_externa || null,
+        valor: typeof payload.valor === 'number' && Number.isFinite(payload.valor) ? payload.valor : null,
+        origem: payload.origem || 'webhook',
+        mensagem: payload.mensagem || null
+      }
+    ])
+  } catch {
+    // Silencioso para nunca impedir a confirmação de pagamento caso a tabela ainda não exista
+  }
+}
 
 interface MercadoPagoWebhookBody {
   action?: string;
@@ -123,11 +156,18 @@ serve(async (req: Request) => {
     })
 
     if (!mpRes.ok) {
+      await registrarLogWebhookMP(supabaseAdmin, {
+        payment_id: String(paymentId),
+        topico: String(topic || 'payment'),
+        status_mp: 'error',
+        mensagem: `Falha ao consultar pagamento no Mercado Pago (HTTP ${mpRes.status}).`
+      })
       return new Response(JSON.stringify({ error: 'Falha ao consultar pagamento no Mercado Pago.' }), { status: 400 })
     }
 
     const payment = (await mpRes.json()) as MercadoPagoPaymentResponse
     const rawRef = payment.external_reference || ''
+    const valorPagoNumero = typeof payment.transaction_amount === 'number' ? payment.transaction_amount : null
 
     if (payment.status === 'approved' && rawRef.startsWith('MODULO|')) {
       const [, empIdMod, modIdRaw, cicloModRaw] = rawRef.split('|')
@@ -153,6 +193,16 @@ serve(async (req: Request) => {
           p_valor_pago: valorPagoReal > 0 ? valorPagoReal : Number((valorMensal * mesesMod).toFixed(2)),
           p_payment_id: String(payment.id)
         })
+
+        await registrarLogWebhookMP(supabaseAdmin, {
+          payment_id: String(payment.id),
+          topico: String(topic || 'payment'),
+          status_mp: payment.status,
+          empresa_id: empIdMod,
+          referencia_externa: rawRef,
+          valor: valorPagoNumero,
+          mensagem: `Módulo ${modId} (${cicloInfoMod.id}) confirmado via webhook.`
+        })
       }
 
       return new Response(JSON.stringify({ success: true }), {
@@ -162,6 +212,7 @@ serve(async (req: Request) => {
     }
 
     const [empresaId, cicloRef] = rawRef.split(/[|_]/)
+    const empresaIdValido = empresaId && /^[0-9a-f-]{36}$/i.test(empresaId) ? empresaId : null
 
     if (payment.status === 'approved' && empresaId) {
       const { data: empresaAtual } = await supabaseAdmin
@@ -222,6 +273,26 @@ serve(async (req: Request) => {
             }
           ], { onConflict: 'id' })
       }
+
+      await registrarLogWebhookMP(supabaseAdmin, {
+        payment_id: String(payment.id),
+        topico: String(topic || 'payment'),
+        status_mp: payment.status,
+        empresa_id: empresaIdValido,
+        referencia_externa: rawRef,
+        valor: valorPagoNumero,
+        mensagem: 'Assinatura processada com sucesso via webhook.'
+      })
+    } else {
+      await registrarLogWebhookMP(supabaseAdmin, {
+        payment_id: String(payment.id),
+        topico: String(topic || 'payment'),
+        status_mp: payment.status || 'unknown',
+        empresa_id: rawRef.startsWith('MODULO|') ? rawRef.split('|')[1] || null : empresaIdValido,
+        referencia_externa: rawRef,
+        valor: valorPagoNumero,
+        mensagem: `Evento recebido com status "${payment.status || 'desconhecido'}".`
+      })
     }
 
     return new Response(JSON.stringify({ success: true }), {
