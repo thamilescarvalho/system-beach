@@ -111,11 +111,11 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
     setModalAberto(false);
   };
 
-  // Posicionamento seguro: na Home mobile fica acima da barra inferior; na Landing não colide no desktop
+  // Posicionamento seguro: na Home mobile fica acima da barra inferior; no desktop ocupa a largura horizontal
   const classePosicaoBanner =
     origem === 'home'
-      ? 'fixed bottom-safe-20 left-3.5 right-3.5 md:bottom-6 md:left-22 md:right-auto md:w-full md:max-w-lg z-40'
-      : 'fixed bottom-safe-4 left-3.5 right-3.5 md:bottom-6 md:left-6 md:right-auto md:w-full md:max-w-lg z-60';
+      ? 'fixed bottom-safe-20 left-3.5 right-3.5 md:bottom-5 md:left-22 md:right-6 z-40'
+      : 'fixed bottom-safe-4 left-3.5 right-3.5 md:bottom-5 md:left-6 md:right-6 z-60';
 
   return (
     <>
@@ -124,22 +124,22 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
           aria-label="Aviso de cookies e privacidade"
           className={`${classePosicaoBanner} font-sans animate-in fade-in slide-in-from-bottom-4 duration-300`}
         >
-          <div className="rounded-3xl bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl shadow-slate-900/15 p-4 sm:p-5 space-y-3.5">
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
+          <div className="w-full rounded-3xl md:rounded-2xl bg-white/55 backdrop-blur-2xl backdrop-saturate-150 border border-white/60 ring-1 ring-slate-900/10 shadow-[0_12px_40px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.75)] p-4 sm:p-5 md:px-6 md:py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3.5 md:gap-6">
+            <div className="flex items-start md:items-center gap-3 min-w-0 flex-1">
+              <div className="w-9 h-9 rounded-2xl bg-emerald-50/70 backdrop-blur-sm border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
                 <LucideIcons.Cookie size={18} strokeWidth={2} />
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between md:justify-start gap-2">
                   <h2 className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight font-sans">
                     Privacidade & Cookies
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 text-2xs font-semibold uppercase tracking-wider text-slate-600 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-white/60 border border-slate-300/60 text-2xs font-semibold uppercase tracking-wider text-slate-700 shrink-0">
                     LGPD
                   </span>
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed mt-1 font-sans">
+                <p className="text-xs text-slate-700 leading-relaxed mt-1 md:mt-0.5 font-sans">
                   Utilizamos cookies essenciais para segurança e funcionamento do sistema, além de
                   cookies opcionais de desempenho e preferências. Você pode aceitar todos ou ajustar
                   suas escolhas.
@@ -147,11 +147,11 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-2 pt-0.5">
+            <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-between md:justify-end gap-2 pt-0.5 md:pt-0 shrink-0">
               <button
                 type="button"
                 onClick={() => setModalAberto(true)}
-                className="col-span-2 sm:col-span-1 sm:order-1 h-9 px-3.5 rounded-full bg-transparent hover:bg-slate-100 text-slate-600 hover:text-slate-900 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap font-sans"
+                className="col-span-2 sm:col-span-1 sm:order-1 h-9 px-3.5 rounded-full bg-transparent hover:bg-white/60 text-slate-700 hover:text-slate-950 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap font-sans"
               >
                 <LucideIcons.SlidersHorizontal size={13} className="shrink-0" />
                 <span>Personalizar</span>
@@ -161,7 +161,7 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
                 <button
                   type="button"
                   onClick={() => registrarEscolha(false, false)}
-                  className="h-9 px-3.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors active:scale-95 cursor-pointer whitespace-nowrap font-sans"
+                  className="h-9 px-3.5 rounded-full bg-white/65 hover:bg-white/90 backdrop-blur-sm border border-slate-300/70 text-slate-800 text-xs font-semibold transition-colors active:scale-95 cursor-pointer whitespace-nowrap font-sans"
                 >
                   Apenas essenciais
                 </button>
@@ -169,7 +169,7 @@ export function BannerCookies({ origem }: BannerCookiesProps) {
                 <button
                   type="button"
                   onClick={() => registrarEscolha(true, true)}
-                  className="h-9 px-4 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer whitespace-nowrap font-sans"
+                  className="h-9 px-4 rounded-full bg-slate-900/90 hover:bg-slate-900 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer whitespace-nowrap font-sans"
                 >
                   Aceitar todos
                 </button>
